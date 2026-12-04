@@ -2,6 +2,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      candidate_sha:
+        description: Expected full main commit SHA for a coordinated release
+        type: string
+        default: ''
       publish:
         description: 'Publish the same verified archive (requires native npm setup)'
         type: boolean
@@ -32,6 +36,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24'
+      - name: Check expected release source
+        env:
+          EXPECTED_CANDIDATE: ${{ inputs.candidate_sha }}
+        run: |
+          if [ -n "$EXPECTED_CANDIDATE" ] && [ "$EXPECTED_CANDIDATE" != "$GITHUB_SHA" ]; then
+            echo "The dispatch resolved to a different source SHA" >&2
+            exit 1
+          fi
       - run: node scripts/release.mjs guard
         env:
           GH_TOKEN: ${{ github.token }}

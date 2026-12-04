@@ -49,6 +49,8 @@ upload acknowledgment alone does not establish their results.
 
 ## Recover an original publication candidate
 
+`release.yml` accepts an optional full `candidate_sha` for the dispatched main commit. Recovery continues to identify the original source in its recovery JSON.
+
 Use recovery only after diagnosing the original upload failure and establishing
 publisher authorization. This source capability does not change npm settings or
 GitHub environment policy. Do not blindly rerun the original failed job: ordinary
