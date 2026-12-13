@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Support `params` (plain JSON objects, including `ref()`/`lookup()` values) on
+  `ir.actions.client` in live planning, offline schema lint, and
+  `@godoo-dev/stateman/app` (`OwlAppClientAction.params`).
+- Add per-action `allowRowLocks: true` opt-in on `OwlAppServerAction` to permit
+  static read-only `SELECT ... FOR UPDATE` / `FOR SHARE` `.execute()` calls while
+  keeping the default strict cutoff and continuing to reject dynamic SQL,
+  DML/DDL, multi-statement queries, and `.executemany()`.
+- Bump runtime dependency ranges to `@godoo-dev/client` `^0.10.0` and
+  `@godoo-dev/introspection` `^0.3.1`.
+
 ## 0.3.0
 
 - Add `@godoo-dev/stateman/app` for install-free Owl + Actions apps:

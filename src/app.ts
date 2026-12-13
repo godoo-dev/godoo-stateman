@@ -38,6 +38,8 @@ export interface OwlAppClientAction {
   readonly name: string;
   readonly tag: string;
   readonly target?: 'current' | 'new' | 'fullscreen' | 'main';
+  /** JSON-serializable action parameters (may contain managed refs or lookups). */
+  readonly params?: Readonly<Record<string, unknown>>;
 }
 export interface OwlAppServerAction {
   readonly id: string;
@@ -47,6 +49,8 @@ export interface OwlAppServerAction {
   readonly code: string;
   readonly groups?: OwlAppGroups;
   readonly state?: 'code';
+  /** Opt-in: permit static `SELECT ... FOR UPDATE/SHARE` row-locking `.execute()` calls. */
+  readonly allowRowLocks?: boolean;
 }
 export interface OwlAppMenu {
   readonly id: string;
@@ -181,10 +185,18 @@ function checkActions(definition: OwlAppDefinition): void {
   checkEntries('clientActions', definition.clientActions, ids);
   checkEntries('serverActions', definition.serverActions, ids);
   checkEntries('menus', definition.menus, ids);
-  for (const action of definition.clientActions ?? []) if (typeof action.tag !== 'string' || !action.tag.trim()) invalid(`${action.id} needs a tag`);
+  for (const action of definition.clientActions ?? []) {
+    if (typeof action.tag !== 'string' || !action.tag.trim()) invalid(`${action.id} needs a tag`);
+    if (
+      action.params !== undefined &&
+      (!action.params || typeof action.params !== 'object' || Array.isArray(action.params) || isResourceRef(action.params) || isLookupRef(action.params))
+    )
+      invalid(`${action.id}.params must be a plain object`);
+  }
   for (const action of definition.serverActions ?? []) {
     if (typeof action.code !== 'string' || !action.code.trim()) invalid(`${action.id} needs code`);
     if (action.state !== undefined && action.state !== 'code') forbidden(`${action.id}: only state 'code' server actions are supported`);
+    if (action.allowRowLocks !== undefined && typeof action.allowRowLocks !== 'boolean') invalid(`${action.id}.allowRowLocks must be a boolean`);
   }
 }
 
@@ -259,6 +271,7 @@ function appResources(app: OwlApp, groupsField: string): ResourceDefinition[] {
         name: action.name,
         tag: action.tag,
         ...(action.target !== undefined ? { target: action.target } : {}),
+        ...(action.params !== undefined ? { params: { ...action.params } } : {}),
       }),
     ),
     ...(app.serverActions ?? []).map(action =>
@@ -286,9 +299,10 @@ function appResources(app: OwlApp, groupsField: string): ResourceDefinition[] {
 interface PyToken {
   type: 'name' | 'op' | 'string';
   value: string;
+  fstring?: boolean;
 }
 
-/** Minimal Python scanner: skips comments and yields names, `.`/`(` and string bodies. f-string bodies are scanned as code too. */
+/** Minimal Python scanner: skips comments and yields names, delimiter ops and string bodies. f-string bodies are scanned as code too. */
 function scanPython(source: string): PyToken[] {
   const tokens: PyToken[] = [];
   let i = 0;
@@ -303,15 +317,16 @@ function scanPython(source: string): PyToken[] {
       let j = open + delimiter.length;
       while (j < source.length && !source.startsWith(delimiter, j)) j += source[j] === '\\' ? 2 : 1;
       const body = source.slice(open + delimiter.length, Math.min(j, source.length));
-      tokens.push({ type: 'string', value: body });
-      if (/[fF]/.test(prefix[0])) tokens.push(...scanPython(body));
+      const fstring = /[fF]/.test(prefix[0]);
+      tokens.push({ type: 'string', value: body, ...(fstring ? { fstring: true } : {}) });
+      if (fstring) tokens.push(...scanPython(body));
       i = j + delimiter.length;
     } else if (/[A-Za-z_]/.test(char)) {
       const name = /^[A-Za-z0-9_]+/.exec(source.slice(i))![0];
       tokens.push({ type: 'name', value: name });
       i += name.length;
     } else {
-      if (char === '.' || char === '(') tokens.push({ type: 'op', value: char });
+      if ('.,()+%'.includes(char)) tokens.push({ type: 'op', value: char });
       i++;
     }
   }
@@ -319,25 +334,60 @@ function scanPython(source: string): PyToken[] {
 }
 
 const ormClasses = new Set(['Model', 'TransientModel', 'AbstractModel']);
-const rowLock = /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b/i;
+const rowLock = /\bfor\s+(?:no\s+key\s+|key\s+)?(?:update|share)\b/i;
+const trailingRowLock = /\s+for\s+(?:no\s+key\s+|key\s+)?(?:update|share)(?:\s+of\s+[a-z0-9_.,\s]+)?(?:\s+(?:nowait|skip\s+locked))?\s*$/i;
+const forbiddenSqlWord =
+  /\b(?:insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|copy|call|do|set|lock|vacuum|execute|prepare|deallocate|into)\b/i;
 
-function forbiddenCode(code: string): string | undefined {
+function isSelectRowLockQuery(sql: string): boolean {
+  const trimmed = sql.trim();
+  if (!/^select\s+/i.test(trimmed) || trimmed.includes(';') || trimmed.includes('--') || trimmed.includes('/*')) return false;
+  if (!trailingRowLock.test(trimmed)) return false;
+  const body = trimmed.replace(trailingRowLock, '');
+  return !forbiddenSqlWord.test(body);
+}
+
+function isAllowedRowLockExecute(tokens: readonly PyToken[], openParen: number): boolean {
+  let cursor = openParen + 1;
+  const parts: string[] = [];
+  while (cursor < tokens.length && tokens[cursor].type === 'string' && !tokens[cursor].fstring) {
+    parts.push(tokens[cursor].value);
+    cursor++;
+  }
+  if (!parts.length) return false;
+  const terminator = tokens[cursor];
+  if (terminator?.type !== 'op' || (terminator.value !== ',' && terminator.value !== ')')) return false;
+  return isSelectRowLockQuery(parts.join(''));
+}
+
+function forbiddenExecute(tokens: readonly PyToken[], index: number, allowRowLocks: boolean): string | undefined {
+  const next = tokens[index + 1];
+  const after = tokens[index + 2];
+  if (tokens[index].value !== '.' || next?.type !== 'name' || after?.value !== '(') return undefined;
+  if (next.value === 'executemany') return 'raw SQL cursor execution';
+  if (next.value !== 'execute') return undefined;
+  if (!allowRowLocks) return 'raw SQL cursor execution';
+  return isAllowedRowLockExecute(tokens, index + 2) ? undefined : 'raw SQL cursor execution outside SELECT ... FOR UPDATE/SHARE';
+}
+
+function forbiddenCode(code: string, allowRowLocks: boolean): string | undefined {
   const tokens = scanPython(code);
   for (const [index, token] of tokens.entries()) {
-    const next = tokens[index + 1];
-    const after = tokens[index + 2];
-    if (token.type === 'string' && rowLock.test(token.value)) return 'SQL row locking (FOR UPDATE)';
-    if (token.type === 'string') continue;
+    if (token.type === 'string') {
+      if (!allowRowLocks && rowLock.test(token.value)) return 'SQL row locking (FOR UPDATE)';
+      continue;
+    }
     if (token.type === 'name' && ['import', 'from', '__import__'].includes(token.value)) return 'an import statement';
-    if (token.value === 'models' && next?.value === '.' && after?.type === 'name' && ormClasses.has(after.value))
+    if (token.value === 'models' && tokens[index + 1]?.value === '.' && ormClasses.has(tokens[index + 2]?.value ?? ''))
       return 'an ORM model class (models.Model/TransientModel/AbstractModel)';
-    if (token.value === '.' && next?.type === 'name' && /^execute(?:many)?$/.test(next.value) && after?.value === '(') return 'raw SQL cursor execution';
+    const execIssue = forbiddenExecute(tokens, index, allowRowLocks);
+    if (execIssue) return execIssue;
   }
   return undefined;
 }
 const codeFields: Record<string, string> = { 'ir.actions.server': 'code', 'ir.model.fields': 'compute' };
 
-function guardResource(resource: InspectedResource, namespace: string): void {
+function guardResource(resource: InspectedResource, namespace: string, allowRowLocks: boolean): void {
   const id = resource.externalId;
   if (!id.startsWith(`${namespace}.`)) forbidden(`${id} is outside the app namespace ${namespace}`);
   if (resource.model === 'ir.model') forbidden(`${id}: creating models (ir.model) is not an install-free primitive`);
@@ -360,7 +410,7 @@ function guardResource(resource: InspectedResource, namespace: string): void {
   const field = codeFields[resource.model];
   const code = field ? values[field] : undefined;
   if (typeof code !== 'string') return;
-  const what = forbiddenCode(code);
+  const what = forbiddenCode(code, allowRowLocks && resource.model === 'ir.actions.server');
   if (what) forbidden(`${id}.${field} contains ${what}`);
 }
 
@@ -397,7 +447,8 @@ export async function buildAppFixture(app: OwlApp, options: OwlAppBuildOptions =
   const odooMajor = options.odooMajor ?? 18;
   if (odooMajor !== 18 && odooMajor !== 19) invalid('odooMajor must be 18 or 19');
   const resources = normalizeResources(appResources(app, odooMajor === 19 ? 'group_ids' : 'groups_id'));
-  for (const resource of resources) guardResource(resource, app.namespace);
+  const rowLockActions = new Set((app.serverActions ?? []).filter(a => a.allowRowLocks).map(a => `${app.namespace}.${a.id}`));
+  for (const resource of resources) guardResource(resource, app.namespace, rowLockActions.has(resource.externalId));
   const inspection: Inspection = { kind: 'offline-inspection', resources, policies: [], files: [], diagnostics: [] };
   const diagnostics = [...lintXmlSources(app), ...lintInspection(inspection, { schema: options.schema })];
   failOnErrors('APP_LINT_FAILED', diagnostics);
