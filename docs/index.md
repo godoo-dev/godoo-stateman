@@ -457,3 +457,111 @@ create receipts and ordinary re-plan/review/retry path.
 ## Computed fields and MIS Builder
 
 See the [computed-field and MIS guide](computed-fields-mis.md) for authoring, adoption, scope and verification limits.
+
+## Policy, lint and reports
+
+### Field-value validation
+
+Planning rejects values that cannot be written as authored before any write:
+`READONLY_FIELD` for non-stored fields that `fields_get` reports as readonly
+(`readonly: true` and `store !== true`; stored UI-readonly fields with `store: true`
+remain allowed because Odoo's ORM accepts writes to fields such as `account.tax.company_id`),
+`INVALID_SELECTION` for selection values other than `false`, `null` or a key from
+the observed selection metadata (selection metadata must be present), and
+`INVALID_FIELD_TYPE` for mismatched shapes. Booleans need a boolean, integers a
+safe integer and floats/monetary a finite number. Char, text, HTML, date, datetime
+and binary take a string, `false` or `null`. Scalar fields reject `ref()` and
+lookups. Many2one takes `false`, `null`, a positive ID, `ref()` or a lookup;
+x2many takes a list or, for eligible many2many fields, `exact()`. Each
+`companyValues()` entry follows the same scalar or selection contract. The one
+readonly exception is `computedField()`'s `state: 'manual'` on `ir.model.fields`,
+which Odoo 18 and 19 report as readonly. Offline lint applies the same rules
+against a schema snapshot.
+
+### Authorized-company context
+
+```ts
+readAuthorizedCompanyContext(connection, { companies?: number[], baseContext?: Row })
+  : Promise<{ authorizedCompanies: number[]; context: Row }>
+```
+
+Reads the authenticated user's `company_ids` and returns `baseContext` with
+`allowed_company_ids`. The default is the full authorized set, which `exact()`
+requires. An explicit `companies` list keeps its order (the first is the current
+company) and must be nonempty, duplicate-free and authorized. `force_company` and
+`company_id` in `baseContext` are rejected. Pass the result's `context` as
+`PlanOptions.context`; planning still records its own authorization read in the
+plan digest.
+
+### Policy gate
+
+```ts
+type PolicyFn = (input: PolicyInput) => PolicyDecision | Promise<PolicyDecision>;
+interface PolicyInput { command: 'plan' | 'drift' | 'apply'; input: Inspection; options: PlanOptions; plan?: Plan }
+interface PolicyDecision { allowed: boolean; reason?: string }
+evaluatePolicy(policy, input): Promise<PolicyDecision>
+loadPolicy(path): Promise<PolicyFn>
+```
+
+`evaluatePolicy` passes a detached copy and throws `POLICY_DENIED` or
+`POLICY_INVALID`; errors thrown by the policy propagate. `loadPolicy` imports a
+trusted module (export `default` or `policy`) with ordinary Node privileges, like a
+connection module. The CLI's `--policy` order is: load input, merge `--journal`
+recovery, consult the policy, then load the connection. For `apply` it parses the
+saved plan, verifies kind, version and digest, opens the journal and checks its
+receipts before the policy; live revalidation still follows an allowed decision.
+A policy decides on the supplied evidence only. It is not a sandbox.
+
+### Lint (`@godoo-dev/stateman/lint`)
+
+```ts
+lintInspection(inspection, { schema?: SchemaSnapshot }): LintDiagnostic[]
+validateAgainstSchema(inspection, snapshot): LintDiagnostic[]
+captureSchemaSnapshot(plan, { capturedAt? }) | captureSchemaSnapshot({ odooMajor, schema, requiredAddons?, capturedAt? })
+parseSchemaSnapshot(json): SchemaSnapshot
+```
+
+A `LintDiagnostic` has `code`, `severity` (`error`, `warning` or `info`),
+`externalId` and a `message`, plus optional `field` and `path`. All functions are
+pure: no evaluation, network or filesystem access. A `SchemaSnapshot` (format
+`godoo-schema-snapshot`, version 1) holds `odooMajor`, optional `requiredAddons`,
+an optional caller-supplied `capturedAt` (capture never reads the clock) and the
+`fields_get` metadata a plan observed.
+
+- **Domains** in `ir.rule.domain_force` and the `domain` of window actions, filters
+  and MIS queries are parsed as Python literals or JSON lists. Implicit `&` between
+  top-level expressions (also inside `any`/`not any`) is normalized before prefix
+  arity is checked. A leading `"|"` followed by further implicit terms warns with
+  `DOMAIN_IMPLICIT_AND_HAZARD`. With a snapshot, dotted paths resolve against the
+  domain's target model. An unknown target model reports `DOMAIN_TARGET_UNRESOLVED`;
+  runtime operands such as `company_ids` report `DOMAIN_OPERAND_UNCHECKED`.
+- **MIS expressions** (KPI expressions and style expressions) are parsed
+  structurally. Accounting terms such as `balp[70%]` are opaque. Syntax errors and
+  `env.ref()`/`ref()` are errors. Names that are not a KPI, sub-KPI or query of the
+  same report, nor a MIS builtin, are warnings.
+- **QWeb views** (`arch_db`/`arch`) must be well formed with one root. DOCTYPE and
+  entity declarations are rejected, never resolved. `t-esc` warns in favor of
+  `t-out`. `t-elif`/`t-else` must directly follow a `t-if`/`t-elif` sibling.
+  `<xpath>` needs a valid XPath 1.0 `expr` and a `position` of `inside`,
+  `replace`, `before`, `after`, `attributes` or `move`.
+- **Schema** checks report `SCHEMA_MODEL_UNOBSERVED`/`SCHEMA_FIELD_UNOBSERVED` for
+  evidence the snapshot lacks, separately from confirmed `READONLY_FIELD`,
+  `INVALID_SELECTION`, `INVALID_FIELD_TYPE` and `INVALID_RELATION_TARGET`.
+
+### Reports (`@godoo-dev/stateman/report`)
+
+```ts
+diffInspections(before, after, { select?: string[] }): InspectionDiff
+renderPlanMarkdown(plan): string
+renderPlanHtml(plan): string
+```
+
+`diffInspections` reports added, removed, changed and unchanged resources. Changes
+cover values, `ref`, parent scope, dependencies, other options and translations.
+With `select`, each side's closure is computed from the roots present on that side
+and their union is compared. The renderers escape all authored content. They show
+operations with their company and language context, requested removals and
+unlinks, and diagnostics. A before value the planner did not record is shown as
+`(unobserved)`. The HTML is self-contained, has no scripts or external resources
+and follows the viewer's light or dark preference. Reports are review aids; apply
+still consumes only the saved plan JSON.

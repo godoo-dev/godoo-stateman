@@ -199,7 +199,7 @@ const cases: Record<string, () => Promise<unknown>> = {
   'translation of relation field': async () => {
     const input = await rendered([resource('x', 'c.a', { name: translated('A', { es_ES: 'B' }) })]);
     input.resources[0].translations!.entries[0].field = 'parent_id';
-    input.resources[0].values.parent_id = 'A';
+    input.resources[0].values.parent_id = false;
     return plan(input, new ScopedClient().connection());
   },
 };

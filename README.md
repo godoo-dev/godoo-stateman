@@ -152,6 +152,37 @@ connection or observed state before writes. Changed source requires a new plan.
 Journal changes also require re-planning with `--journal`. Initial validation is not
 a transaction or a concurrent-writer lock. Keep an environment under one operator.
 
+### Policy gate, lint and review reports
+
+`--policy policy.ts` adds a pre-connection gate to `plan`, `drift` and saved-plan
+`apply`. The module exports a `PolicyFn` as `default` or `policy`; it is loaded and
+trusted exactly like `--connection`. It receives a detached copy of the rendered
+input and options (including `--journal` recovery receipts) and, for `apply`, the
+saved plan after its kind, version, digest and journal receipts are verified. It
+runs before the connection module is loaded. A denial (`POLICY_DENIED`), a decision
+without a boolean `allowed` (`POLICY_INVALID`) or a thrown error stops the command;
+apply releases its journal lock. An allowed apply still revalidates live state.
+
+```sh
+npx stateman lint resources --schema schema.json
+```
+
+`lint` runs offline without a connection, prints JSON diagnostics and exits 1 when
+any diagnostic is an error. It checks Odoo domains (`ir.rule`, window actions,
+filters, MIS queries), MIS expressions and QWeb view architecture with XPath
+inheritance specs. Nothing is evaluated and no DTD or external entity is resolved.
+`--schema` adds field-value checks against a `SchemaSnapshot` captured from a
+reviewed plan; models or fields absent from the snapshot are reported as
+unobserved, not as violations. `@godoo-dev/stateman/lint` exposes the same checks,
+and `@godoo-dev/stateman/report` renders reviewed plans as Markdown or HTML and
+diffs two inspections. See the [API guide](docs/index.md#policy-lint-and-reports).
+
+Behavior change: live planning now validates field values more strictly. It rejects
+writes to non-stored readonly fields (`READONLY_FIELD`; stored UI-readonly fields
+with `store: true` remain allowed), selection values outside the observed
+keys or without selection metadata (`INVALID_SELECTION`), and values whose shape does
+not fit the field type (`INVALID_FIELD_TYPE`) before any write is planned.
+
 ## Policies that affect writes
 
 - `_ref: lookup(model, criteria)` explicitly permits adoption/configuration. Zero

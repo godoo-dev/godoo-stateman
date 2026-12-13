@@ -3,6 +3,7 @@ import type { Inspection, InspectedResource } from './inspect.js';
 import { isLookupRef } from './dsl/types.js';
 import { isCompanyValues, isExact } from './dsl/scoped-values.js';
 import { validateExactScope } from './relation-scope.js';
+import { companyValuesIssue, fieldValueIssue } from './field-validation.js';
 import { assertId, copy, digest, domain, equal, fail, identity, record, sortGraph, walkRefs, xmlid } from './state-utils.js';
 import { StateError } from './state-types.js';
 import { readIdentities, readMembership, readRecords } from './plan-reads.js';
@@ -17,7 +18,6 @@ import { exactKey, fieldEqual, multiple, normalized, sortedIds, translationKey }
 import type { Plan, PlanOptions, Row, StateConnection, StateInput, StoredPlanOptions } from './state-types.js';
 
 const systemFields = new Set(['id', 'create_uid', 'write_uid', 'create_date', 'write_date', '__last_update']);
-const companyValueTypes = ['many2one', 'char', 'text', 'html', 'boolean', 'integer', 'float', 'monetary', 'selection', 'date', 'datetime'];
 
 /** Read-only planning. Every observation relevant to mutations is included in the digest. */
 export async function plan(input: StateInput, connection: StateConnection, options: PlanOptions = {}): Promise<Plan> {
@@ -153,10 +153,8 @@ async function validateValue(ctx: PlanContext, resource: InspectedResource, name
   const raw = resource.values[name],
     field = meta[name];
   if (isCompanyValues(raw)) {
-    if (!field.company_dependent || field.translate || field.readonly || !companyValueTypes.includes(field.type))
-      fail('COMPANY_VALUE_UNSUPPORTED', `${resource.externalId}.${name}: companyValues() requires a writable non-translated scalar company-dependent field`);
-    if (!Array.isArray(raw.entries) || !raw.entries.length || raw.entries.some(entry => !record(entry) || !('company' in entry) || !('value' in entry)))
-      fail('COMPANY_VALUE_INVALID', `${resource.externalId}.${name}: expected explicit company/value entries`);
+    const shape = companyValuesIssue(`${resource.externalId}.${name}`, field, raw);
+    if (shape) fail(shape.code, shape.message);
     if ('force_company' in ctx.context || 'company_id' in ctx.context)
       fail('COMPANY_CONTEXT', 'companyValues() uses allowed_company_ids; competing company context keys are unsupported');
   }
@@ -169,6 +167,8 @@ async function validateValue(ctx: PlanContext, resource: InspectedResource, name
     else if (record(value)) Object.values(value).forEach(item => nested(item));
   }
   nested(raw, true);
+  const issue = fieldValueIssue(resource.model, name, field, raw);
+  if (issue) fail(issue.code, `${resource.externalId}: ${issue.message}`);
 }
 
 // Inverse fields are metadata-backed; no generic ownership is inferred from them.
@@ -181,6 +181,8 @@ function withInverses(ctx: PlanContext, resources: InspectedResource[]): Map<str
     const field = ctx.schema[resource.model][scope.inverseField];
     if (!field || field.relation !== parent.model || !['many2one', 'many2many'].includes(field.type))
       fail('INVALID_INVERSE', `${resource.externalId}.${scope.inverseField} must relate to ${parent.model} through M2O or M2M`);
+    if (field.readonly === true && field.store !== true)
+      fail('READONLY_FIELD', `${resource.externalId}.${scope.inverseField} is readonly in the observed schema; the children inverse write is rejected`);
     const values = desired.get(resource.externalId)!;
     if (scope.inverseField in values) fail('INVERSE_CONFLICT', `${resource.externalId}: children inverse ${scope.inverseField} is declared twice`);
     values[scope.inverseField] =

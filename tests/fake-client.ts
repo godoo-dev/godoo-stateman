@@ -1,6 +1,15 @@
 import type { FieldMetadata, Row, Schema, StateClient, StateConnection } from '@godoo-dev/stateman';
 
 const scalar = (type: string): FieldMetadata => ({ type });
+// 'invalid' passes metadata checks so tests can exercise a server-side write rejection.
+const states = (): FieldMetadata => ({
+  type: 'selection',
+  selection: [
+    ['code', 'Execute Code'],
+    ['manual', 'Manual'],
+    ['invalid', 'Rejected by the fake server'],
+  ],
+});
 export const fakeSchema: Schema = {
   'project.project': {
     name: scalar('char'),
@@ -11,7 +20,7 @@ export const fakeSchema: Schema = {
   },
   'project.task': { name: scalar('char'), project_id: { type: 'many2one', relation: 'project.project', required: true } },
   'project.task.type': { name: scalar('char'), sequence: scalar('integer'), project_ids: { type: 'many2many', relation: 'project.project' } },
-  'ir.actions.server': { name: scalar('char'), code: scalar('text'), state: scalar('selection') },
+  'ir.actions.server': { name: scalar('char'), code: scalar('text'), state: states() },
   'ir.cron': { name: scalar('char'), active: scalar('boolean'), ir_actions_server_id: { type: 'many2one', relation: 'ir.actions.server', required: true } },
   'document.page': {
     name: scalar('char'),
@@ -26,7 +35,7 @@ export const fakeSchema: Schema = {
     parent_id: { type: 'many2one', relation: 'x' },
     items: { type: 'many2many', relation: 'x' },
     payload: scalar('json'),
-    state: scalar('selection'),
+    state: states(),
   },
   'ir.model.data': { module: scalar('char'), name: scalar('char'), model: scalar('char'), res_id: scalar('integer'), noupdate: scalar('boolean') },
 };

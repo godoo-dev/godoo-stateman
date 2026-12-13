@@ -5,9 +5,7 @@ import type { ApplyOptions, ApplyResult, Mutation, OperationResult, Plan, Recove
 
 /** Apply only the reviewed plan after fresh read-only validation. RPCs are not transactional. */
 export async function apply(reviewed: Plan, connection: StateConnection, options: ApplyOptions = {}): Promise<ApplyResult> {
-  if (reviewed?.kind !== 'stateman-plan' || reviewed.version !== 1) fail('INVALID_PLAN', 'Apply requires a reviewed version-1 Stateman plan');
-  const { digest: checksum, ...body } = reviewed;
-  if (digest(body) !== checksum) fail('PLAN_MODIFIED', 'Plan contents do not match the reviewed digest');
+  verifyReviewedPlan(reviewed);
   const original = copy(reviewed);
   const fresh = await plan(original.input, connection, original.options);
   if (!equal(original.target, fresh.target) || fresh.digest !== original.digest)
@@ -17,6 +15,14 @@ export async function apply(reviewed: Plan, connection: StateConnection, options
   const run = new ApplyRun(original, connection, options);
   for (const operation of original.operations) await run.step(operation);
   return run.finish();
+}
+
+/** Offline integrity check of a saved plan: kind, version and digest. Not a freshness check. */
+export function verifyReviewedPlan(reviewed: unknown): asserts reviewed is Plan {
+  const candidate = reviewed as Plan | undefined;
+  if (candidate?.kind !== 'stateman-plan' || candidate.version !== 1) fail('INVALID_PLAN', 'Apply requires a reviewed version-1 Stateman plan');
+  const { digest: checksum, ...body } = candidate;
+  if (digest(body) !== checksum) fail('PLAN_MODIFIED', 'Plan contents do not match the reviewed digest');
 }
 
 class ApplyRun {
