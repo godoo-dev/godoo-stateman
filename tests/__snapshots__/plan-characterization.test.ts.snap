@@ -508,7 +508,7 @@ exports[`plan() output characterization > creates a parent with declared childre
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "e6193476ecc57aa70cd0cf40ab46f006ca617f731cbde3cfd9c54f982124102d",
+    "digest": "b0b680722a36885a4173642dc9ad287e8365dc5d16b96a3be25bae2b9a4814f3",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -611,6 +611,20 @@ exports[`plan() output characterization > creates a parent with declared childre
             "type": "char",
           },
           "state": {
+            "selection": [
+              [
+                "code",
+                "Execute Code",
+              ],
+              [
+                "manual",
+                "Manual",
+              ],
+              [
+                "invalid",
+                "Rejected by the fake server",
+              ],
+            ],
             "type": "selection",
           },
         },
@@ -921,6 +935,20 @@ exports[`plan() output characterization > creates a parent with declared childre
           "type": "char",
         },
         "state": {
+          "selection": [
+            [
+              "code",
+              "Execute Code",
+            ],
+            [
+              "manual",
+              "Manual",
+            ],
+            [
+              "invalid",
+              "Rejected by the fake server",
+            ],
+          ],
           "type": "selection",
         },
       },
@@ -978,7 +1006,7 @@ exports[`plan() output characterization > plans company values, exact membership
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "335c9647d4c6ccf33dbb0481041adf911452b725d9c18674a691a2eb26d2ca38",
+    "digest": "7177fcf06b6d7963b0597924457a16bf14c553e73bb3412f4e5217c118b2626d",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -1092,6 +1120,20 @@ exports[`plan() output characterization > plans company values, exact membership
             "type": "many2one",
           },
           "state": {
+            "selection": [
+              [
+                "code",
+                "Execute Code",
+              ],
+              [
+                "manual",
+                "Manual",
+              ],
+              [
+                "invalid",
+                "Rejected by the fake server",
+              ],
+            ],
             "type": "selection",
           },
         },
@@ -2087,6 +2129,20 @@ exports[`plan() output characterization > plans company values, exact membership
           "type": "many2one",
         },
         "state": {
+          "selection": [
+            [
+              "code",
+              "Execute Code",
+            ],
+            [
+              "manual",
+              "Manual",
+            ],
+            [
+              "invalid",
+              "Rejected by the fake server",
+            ],
+          ],
           "type": "selection",
         },
       },
@@ -2133,7 +2189,7 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "adc9ce71428d120e8597d57e1cb71ebc0bf48dfba7f293fc88a83aa4ca909a17",
+    "digest": "696db53b8f614626d80a6bae633f6c551258ac42b46e5b9a5edeebd15a9859aa",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -2224,6 +2280,20 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
             "type": "char",
           },
           "state": {
+            "selection": [
+              [
+                "code",
+                "Execute Code",
+              ],
+              [
+                "manual",
+                "Manual",
+              ],
+              [
+                "invalid",
+                "Rejected by the fake server",
+              ],
+            ],
             "type": "selection",
           },
         },
@@ -2267,6 +2337,20 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
             "type": "json",
           },
           "state": {
+            "selection": [
+              [
+                "code",
+                "Execute Code",
+              ],
+              [
+                "manual",
+                "Manual",
+              ],
+              [
+                "invalid",
+                "Rejected by the fake server",
+              ],
+            ],
             "type": "selection",
           },
         },
@@ -2999,6 +3083,20 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
           "type": "char",
         },
         "state": {
+          "selection": [
+            [
+              "code",
+              "Execute Code",
+            ],
+            [
+              "manual",
+              "Manual",
+            ],
+            [
+              "invalid",
+              "Rejected by the fake server",
+            ],
+          ],
           "type": "selection",
         },
       },
@@ -3034,6 +3132,20 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
           "type": "json",
         },
         "state": {
+          "selection": [
+            [
+              "code",
+              "Execute Code",
+            ],
+            [
+              "manual",
+              "Manual",
+            ],
+            [
+              "invalid",
+              "Rejected by the fake server",
+            ],
+          ],
           "type": "selection",
         },
       },

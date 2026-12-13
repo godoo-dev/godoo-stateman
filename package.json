@@ -18,6 +18,14 @@
     "./mis": {
       "types": "./dist/mis.d.ts",
       "import": "./dist/mis.js"
+    },
+    "./report": {
+      "types": "./dist/report.d.ts",
+      "import": "./dist/report.js"
+    },
+    "./lint": {
+      "types": "./dist/lint.d.ts",
+      "import": "./dist/lint.js"
     }
   },
   "bin": {

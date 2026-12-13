@@ -27,7 +27,7 @@ exports[`stateman CLI characterization > connection without export 1`] = `
 exports[`stateman CLI characterization > extra positional 1`] = `
 {
   "code": 1,
-  "err": "{"code":"USAGE","message":"Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]\\n       stateman <plan|drift> <file-or-directory> --connection <module> [--options <json>] [--journal <json>] [--out <json>] [--fixture]\\n       stateman apply <reviewed-plan.json> --connection <module> --journal <json>\\n       stateman --help\\n\\nLoads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.\\n--connection explicitly selects a trusted module exporting a StateConnection as default\\nor connection. That module owns credentials/authentication and retains client safety.\\nPlans serialize rendered input and observed target assumptions; apply revalidates them.\\nPlan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.\\nApply requires a durable journal for record creation; retain it across crashes and retries.\\n--fixture reads bounded portable JSON instead of executing resource modules.\\nNo implicit action execution, addon changes, broad live export/import or snapshots."}",
+  "err": "{"code":"USAGE","message":"Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]\\n       stateman lint <file-or-directory> [--content-root <directory>] [--fixture] [--schema <snapshot.json>]\\n       stateman <plan|drift> <file-or-directory> --connection <module> [--policy <module>] [--options <json>] [--journal <json>] [--out <json>] [--fixture]\\n       stateman apply <reviewed-plan.json> --connection <module> --journal <json> [--policy <module>]\\n       stateman --help\\n\\nLoads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.\\n--connection explicitly selects a trusted module exporting a StateConnection as default\\nor connection. That module owns credentials/authentication and retains client safety.\\nPlans serialize rendered input and observed target assumptions; apply revalidates them.\\nPlan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.\\nApply requires a durable journal for record creation; retain it across crashes and retries.\\n--policy selects a trusted module exporting a policy function as default or policy.\\nIt receives a detached copy of the rendered input and options (and, for apply, the\\nverified saved plan) before the connection module is loaded; a denial stops the run.\\nLint prints JSON diagnostics offline; it exits 1 when any diagnostic is an error.\\n--fixture reads bounded portable JSON instead of executing resource modules.\\nNo implicit action execution, addon changes, broad live export/import or snapshots."}",
   "out": "",
 }
 `;
@@ -37,8 +37,9 @@ exports[`stateman CLI characterization > help 1`] = `
   "code": 0,
   "err": "",
   "out": "Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]
-       stateman <plan|drift> <file-or-directory> --connection <module> [--options <json>] [--journal <json>] [--out <json>] [--fixture]
-       stateman apply <reviewed-plan.json> --connection <module> --journal <json>
+       stateman lint <file-or-directory> [--content-root <directory>] [--fixture] [--schema <snapshot.json>]
+       stateman <plan|drift> <file-or-directory> --connection <module> [--policy <module>] [--options <json>] [--journal <json>] [--out <json>] [--fixture]
+       stateman apply <reviewed-plan.json> --connection <module> --journal <json> [--policy <module>]
        stateman --help
 
 Loads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.
@@ -47,6 +48,10 @@ or connection. That module owns credentials/authentication and retains client sa
 Plans serialize rendered input and observed target assumptions; apply revalidates them.
 Plan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.
 Apply requires a durable journal for record creation; retain it across crashes and retries.
+--policy selects a trusted module exporting a policy function as default or policy.
+It receives a detached copy of the rendered input and options (and, for apply, the
+verified saved plan) before the connection module is loaded; a denial stops the run.
+Lint prints JSON diagnostics offline; it exits 1 when any diagnostic is an error.
 --fixture reads bounded portable JSON instead of executing resource modules.
 No implicit action execution, addon changes, broad live export/import or snapshots.",
 }
@@ -63,7 +68,7 @@ exports[`stateman CLI characterization > journal equals out 1`] = `
 exports[`stateman CLI characterization > missing path 1`] = `
 {
   "code": 1,
-  "err": "{"code":"USAGE","message":"Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]\\n       stateman <plan|drift> <file-or-directory> --connection <module> [--options <json>] [--journal <json>] [--out <json>] [--fixture]\\n       stateman apply <reviewed-plan.json> --connection <module> --journal <json>\\n       stateman --help\\n\\nLoads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.\\n--connection explicitly selects a trusted module exporting a StateConnection as default\\nor connection. That module owns credentials/authentication and retains client safety.\\nPlans serialize rendered input and observed target assumptions; apply revalidates them.\\nPlan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.\\nApply requires a durable journal for record creation; retain it across crashes and retries.\\n--fixture reads bounded portable JSON instead of executing resource modules.\\nNo implicit action execution, addon changes, broad live export/import or snapshots."}",
+  "err": "{"code":"USAGE","message":"Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]\\n       stateman lint <file-or-directory> [--content-root <directory>] [--fixture] [--schema <snapshot.json>]\\n       stateman <plan|drift> <file-or-directory> --connection <module> [--policy <module>] [--options <json>] [--journal <json>] [--out <json>] [--fixture]\\n       stateman apply <reviewed-plan.json> --connection <module> --journal <json> [--policy <module>]\\n       stateman --help\\n\\nLoads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.\\n--connection explicitly selects a trusted module exporting a StateConnection as default\\nor connection. That module owns credentials/authentication and retains client safety.\\nPlans serialize rendered input and observed target assumptions; apply revalidates them.\\nPlan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.\\nApply requires a durable journal for record creation; retain it across crashes and retries.\\n--policy selects a trusted module exporting a policy function as default or policy.\\nIt receives a detached copy of the rendered input and options (and, for apply, the\\nverified saved plan) before the connection module is loaded; a denial stops the run.\\nLint prints JSON diagnostics offline; it exits 1 when any diagnostic is an error.\\n--fixture reads bounded portable JSON instead of executing resource modules.\\nNo implicit action execution, addon changes, broad live export/import or snapshots."}",
   "out": "",
 }
 `;
@@ -71,7 +76,7 @@ exports[`stateman CLI characterization > missing path 1`] = `
 exports[`stateman CLI characterization > no command 1`] = `
 {
   "code": 1,
-  "err": "{"code":"USAGE","message":"Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]\\n       stateman <plan|drift> <file-or-directory> --connection <module> [--options <json>] [--journal <json>] [--out <json>] [--fixture]\\n       stateman apply <reviewed-plan.json> --connection <module> --journal <json>\\n       stateman --help\\n\\nLoads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.\\n--connection explicitly selects a trusted module exporting a StateConnection as default\\nor connection. That module owns credentials/authentication and retains client safety.\\nPlans serialize rendered input and observed target assumptions; apply revalidates them.\\nPlan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.\\nApply requires a durable journal for record creation; retain it across crashes and retries.\\n--fixture reads bounded portable JSON instead of executing resource modules.\\nNo implicit action execution, addon changes, broad live export/import or snapshots."}",
+  "err": "{"code":"USAGE","message":"Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]\\n       stateman lint <file-or-directory> [--content-root <directory>] [--fixture] [--schema <snapshot.json>]\\n       stateman <plan|drift> <file-or-directory> --connection <module> [--policy <module>] [--options <json>] [--journal <json>] [--out <json>] [--fixture]\\n       stateman apply <reviewed-plan.json> --connection <module> --journal <json> [--policy <module>]\\n       stateman --help\\n\\nLoads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.\\n--connection explicitly selects a trusted module exporting a StateConnection as default\\nor connection. That module owns credentials/authentication and retains client safety.\\nPlans serialize rendered input and observed target assumptions; apply revalidates them.\\nPlan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.\\nApply requires a durable journal for record creation; retain it across crashes and retries.\\n--policy selects a trusted module exporting a policy function as default or policy.\\nIt receives a detached copy of the rendered input and options (and, for apply, the\\nverified saved plan) before the connection module is loaded; a denial stops the run.\\nLint prints JSON diagnostics offline; it exits 1 when any diagnostic is an error.\\n--fixture reads bounded portable JSON instead of executing resource modules.\\nNo implicit action execution, addon changes, broad live export/import or snapshots."}",
   "out": "",
 }
 `;
@@ -210,7 +215,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
           "type": "json"
         },
         "state": {
-          "type": "selection"
+          "type": "selection",
+          "selection": [
+            [
+              "code",
+              "Execute Code"
+            ],
+            [
+              "manual",
+              "Manual"
+            ],
+            [
+              "invalid",
+              "Rejected by the fake server"
+            ]
+          ]
         }
       }
     },
@@ -237,7 +256,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
             "type": "json"
           },
           "state": {
-            "type": "selection"
+            "type": "selection",
+            "selection": [
+              [
+                "code",
+                "Execute Code"
+              ],
+              [
+                "manual",
+                "Manual"
+              ],
+              [
+                "invalid",
+                "Rejected by the fake server"
+              ]
+            ]
           }
         }
       },
@@ -423,7 +456,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
           "type": "json"
         },
         "state": {
-          "type": "selection"
+          "type": "selection",
+          "selection": [
+            [
+              "code",
+              "Execute Code"
+            ],
+            [
+              "manual",
+              "Manual"
+            ],
+            [
+              "invalid",
+              "Rejected by the fake server"
+            ]
+          ]
         }
       }
     },
@@ -450,7 +497,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
             "type": "json"
           },
           "state": {
-            "type": "selection"
+            "type": "selection",
+            "selection": [
+              [
+                "code",
+                "Execute Code"
+              ],
+              [
+                "manual",
+                "Manual"
+              ],
+              [
+                "invalid",
+                "Rejected by the fake server"
+              ]
+            ]
           }
         }
       },
@@ -618,7 +679,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
           "type": "json"
         },
         "state": {
-          "type": "selection"
+          "type": "selection",
+          "selection": [
+            [
+              "code",
+              "Execute Code"
+            ],
+            [
+              "manual",
+              "Manual"
+            ],
+            [
+              "invalid",
+              "Rejected by the fake server"
+            ]
+          ]
         }
       }
     },
@@ -645,7 +720,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
             "type": "json"
           },
           "state": {
-            "type": "selection"
+            "type": "selection",
+            "selection": [
+              [
+                "code",
+                "Execute Code"
+              ],
+              [
+                "manual",
+                "Manual"
+              ],
+              [
+                "invalid",
+                "Rejected by the fake server"
+              ]
+            ]
           }
         }
       },
@@ -844,7 +933,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
         "type": "json"
       },
       "state": {
-        "type": "selection"
+        "type": "selection",
+        "selection": [
+          [
+            "code",
+            "Execute Code"
+          ],
+          [
+            "manual",
+            "Manual"
+          ],
+          [
+            "invalid",
+            "Rejected by the fake server"
+          ]
+        ]
       }
     }
   },
@@ -871,7 +974,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
           "type": "json"
         },
         "state": {
-          "type": "selection"
+          "type": "selection",
+          "selection": [
+            [
+              "code",
+              "Execute Code"
+            ],
+            [
+              "manual",
+              "Manual"
+            ],
+            [
+              "invalid",
+              "Rejected by the fake server"
+            ]
+          ]
         }
       }
     },
@@ -954,7 +1071,7 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
 exports[`stateman CLI characterization > unknown command 1`] = `
 {
   "code": 1,
-  "err": "{"code":"USAGE","message":"Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]\\n       stateman <plan|drift> <file-or-directory> --connection <module> [--options <json>] [--journal <json>] [--out <json>] [--fixture]\\n       stateman apply <reviewed-plan.json> --connection <module> --journal <json>\\n       stateman --help\\n\\nLoads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.\\n--connection explicitly selects a trusted module exporting a StateConnection as default\\nor connection. That module owns credentials/authentication and retains client safety.\\nPlans serialize rendered input and observed target assumptions; apply revalidates them.\\nPlan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.\\nApply requires a durable journal for record creation; retain it across crashes and retries.\\n--fixture reads bounded portable JSON instead of executing resource modules.\\nNo implicit action execution, addon changes, broad live export/import or snapshots."}",
+  "err": "{"code":"USAGE","message":"Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]\\n       stateman lint <file-or-directory> [--content-root <directory>] [--fixture] [--schema <snapshot.json>]\\n       stateman <plan|drift> <file-or-directory> --connection <module> [--policy <module>] [--options <json>] [--journal <json>] [--out <json>] [--fixture]\\n       stateman apply <reviewed-plan.json> --connection <module> --journal <json> [--policy <module>]\\n       stateman --help\\n\\nLoads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.\\n--connection explicitly selects a trusted module exporting a StateConnection as default\\nor connection. That module owns credentials/authentication and retains client safety.\\nPlans serialize rendered input and observed target assumptions; apply revalidates them.\\nPlan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.\\nApply requires a durable journal for record creation; retain it across crashes and retries.\\n--policy selects a trusted module exporting a policy function as default or policy.\\nIt receives a detached copy of the rendered input and options (and, for apply, the\\nverified saved plan) before the connection module is loaded; a denial stops the run.\\nLint prints JSON diagnostics offline; it exits 1 when any diagnostic is an error.\\n--fixture reads bounded portable JSON instead of executing resource modules.\\nNo implicit action execution, addon changes, broad live export/import or snapshots."}",
   "out": "",
 }
 `;

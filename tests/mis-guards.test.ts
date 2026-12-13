@@ -27,9 +27,30 @@ it('requires explicit adoption of a retained scalar expression', async () => {
     sequence: { type: 'integer' },
     multi: { type: 'boolean' },
     report_id: { type: 'many2one', relation: 'mis.report' },
-    type: { type: 'selection' },
-    accumulation_method: { type: 'selection' },
-    compare_method: { type: 'selection' },
+    type: {
+      type: 'selection',
+      selection: [
+        ['num', 'Numeric'],
+        ['pct', 'Percentage'],
+        ['str', 'String'],
+      ],
+    },
+    accumulation_method: {
+      type: 'selection',
+      selection: [
+        ['sum', 'Sum'],
+        ['avg', 'Average'],
+        ['none', 'None'],
+      ],
+    },
+    compare_method: {
+      type: 'selection',
+      selection: [
+        ['diff', 'Difference'],
+        ['pct', 'Percentage'],
+        ['none', 'None'],
+      ],
+    },
     expression_ids: { type: 'one2many', relation: 'mis.report.kpi.expression' },
   };
   f.schema['mis.report.kpi.expression'] = {

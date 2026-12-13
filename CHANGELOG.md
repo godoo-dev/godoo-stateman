@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Behavior change:** planning now rejects writes to non-stored readonly fields
+  (`READONLY_FIELD`; stored UI-readonly fields with `store: true` remain allowed),
+  selection values outside the observed selection keys or
+  without selection metadata (`INVALID_SELECTION`), and values whose shape does not
+  match the field type (`INVALID_FIELD_TYPE`), including each `companyValues()`
+  entry. `computedField()` declarations remain valid. Inputs that previously
+  failed only when Odoo rejected the write now fail at plan time.
+- Add `readAuthorizedCompanyContext` to build an explicit `allowed_company_ids`
+  context from the authenticated user's authorized companies.
+- Add a pre-connection `--policy <module>` gate for `plan`, `drift` and saved-plan
+  `apply`, with `evaluatePolicy`, `loadPolicy` and the `PolicyFn` types.
+- Add `@godoo-dev/stateman/report`: inspection diffs and Markdown/HTML plan reports.
+- Add `@godoo-dev/stateman/lint` and `stateman lint`: offline domain, MIS
+  expression and QWeb/XPath checks, plus field checks against a captured
+  `SchemaSnapshot`.
 - `StateClient.searchRead` and `StateClient.call` declare their domain and argument
   lists as `unknown[]` instead of `any[]`. Existing client implementations remain
   assignable and callers are unaffected.

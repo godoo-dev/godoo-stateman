@@ -17,6 +17,12 @@
       ],
       "@godoo-dev/stateman/mis": [
         "./src/mis.ts"
+      ],
+      "@godoo-dev/stateman/report": [
+        "./src/report.ts"
+      ],
+      "@godoo-dev/stateman/lint": [
+        "./src/lint.ts"
       ]
     }
   },

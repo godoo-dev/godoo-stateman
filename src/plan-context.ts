@@ -1,7 +1,7 @@
 import { OdooAccessError, OdooRpcError } from '@godoo-dev/client';
 import type { Inspection, InspectedResource } from './inspect.js';
 import { isLookupRef, isResourceRef } from './dsl/types.js';
-import { assertId, copy, digest, domain, fail, record, xmlid } from './state-utils.js';
+import { assertId, copy, digest, domain, fail, identity, record, xmlid } from './state-utils.js';
 import { StateError } from './state-types.js';
 import type { ConnectionIdentity, FieldMetadata, Observation, Row, Schema, StateConnection, StoredPlanOptions } from './state-types.js';
 
@@ -277,11 +277,44 @@ export async function companyContext(ctx: PlanContext, company: unknown): Promis
   return { companyId, context: { ...ctx.context, allowed_company_ids: [companyId, ...visible.filter(id => id !== companyId)] } };
 }
 async function authorizedCompanies(ctx: PlanContext): Promise<number[]> {
-  if (!ctx.authorizedCompanies) {
-    const users = await ctx.search('res.users', [['id', '=', ctx.target.uid]], ['company_ids']);
-    if (users.length !== 1 || !Array.isArray(users[0].company_ids)) fail('COMPANY_ACCESS', 'Cannot read the authenticated user company authorization');
-    ctx.authorizedCompanies = users[0].company_ids as number[];
-    ctx.authorizedCompanies.forEach(id => assertId(id, 'Authorized company'));
-  }
+  ctx.authorizedCompanies ??= parseAuthorizedCompanies(await ctx.search('res.users', [['id', '=', ctx.target.uid]], ['company_ids']));
   return ctx.authorizedCompanies;
+}
+
+/** Validates the authenticated user's res.users.company_ids read. */
+function parseAuthorizedCompanies(users: Row[]): number[] {
+  if (users.length !== 1 || !Array.isArray(users[0].company_ids)) fail('COMPANY_ACCESS', 'Cannot read the authenticated user company authorization');
+  const companies = users[0].company_ids as number[];
+  companies.forEach(id => assertId(id, 'Authorized company'));
+  return companies;
+}
+
+/** Reads the authenticated user's authorized companies and builds an explicit
+ * allowed_company_ids context. Caller-supplied company order is preserved (the
+ * first entry is the current company); the default is the full authorized set,
+ * which exact() requires. companyValues() keeps its own single-company default.
+ */
+export async function readAuthorizedCompanyContext(
+  connection: StateConnection,
+  options: { companies?: number[]; baseContext?: Row } = {},
+): Promise<{ authorizedCompanies: number[]; context: Row }> {
+  const base = { ...options.baseContext };
+  if ('force_company' in base || 'company_id' in base)
+    fail('COMPANY_CONTEXT', 'allowed_company_ids is the only supported company context key; remove force_company/company_id');
+  const { uid } = identity(await connection.identity());
+  const rows = await connection.client.searchRead('res.users', [['id', '=', uid]], { fields: ['id', 'company_ids'], context: base });
+  if (!Array.isArray(rows) || rows.some(row => !record(row))) fail('INVALID_READ', 'Invalid search_read result for res.users');
+  const authorizedCompanies = parseAuthorizedCompanies(rows);
+  const companies =
+    options.companies !== undefined
+      ? options.companies
+      : Object.prototype.hasOwnProperty.call(base, 'allowed_company_ids') && base.allowed_company_ids !== undefined
+        ? base.allowed_company_ids
+        : authorizedCompanies;
+  if (!Array.isArray(companies) || !companies.length) fail('COMPANY_CONTEXT', 'Company scope must name at least one company');
+  companies.forEach(id => assertId(id, 'Company scope'));
+  if (new Set(companies).size !== companies.length) fail('COMPANY_CONTEXT', 'Company scope contains duplicate companies');
+  const unauthorized = companies.filter(id => !authorizedCompanies.includes(id));
+  if (unauthorized.length) fail('COMPANY_ACCESS', `Companies ${unauthorized.join(', ')} are not authorized for the authenticated user`);
+  return { authorizedCompanies: [...authorizedCompanies], context: { ...base, allowed_company_ids: [...companies] } };
 }
