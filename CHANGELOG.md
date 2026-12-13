@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 - Add `@godoo-dev/stateman/app` for install-free Owl + Actions apps:
   `defineOwlApp` and `buildAppFixture` emit a `godoo-state-fixture` v1 with fixed
   logical `ir.attachment` + `ir.asset` slots per asset kind (JS, XML, SCSS), so
