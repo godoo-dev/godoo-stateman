@@ -18,6 +18,13 @@ function nativeReadonlyWrite(model: string, name: string, raw: unknown): boolean
   return model === 'ir.model.fields' && name === 'state' && raw === 'manual';
 }
 
+/** Odoo 18/19 declare ir.actions.client.params as binary, while its inverse accepts a plain JSON object. */
+function isClientActionParams(model: string, name: string, raw: unknown): boolean {
+  return (
+    model === 'ir.actions.client' && name === 'params' && !!raw && typeof raw === 'object' && !Array.isArray(raw) && !isResourceRef(raw) && !isLookupRef(raw)
+  );
+}
+
 const describe = (value: unknown): string =>
   isResourceRef(value) ? 'a managed ref' : isLookupRef(value) ? 'a lookup' : Array.isArray(value) ? 'a list' : value === null ? 'null' : typeof value;
 
@@ -55,6 +62,7 @@ export function fieldValueIssue(model: string, name: string, field: FieldMetadat
     }
     return undefined;
   }
+  if (isClientActionParams(model, name, raw)) return undefined;
   return valueIssue(label, field, raw);
 }
 

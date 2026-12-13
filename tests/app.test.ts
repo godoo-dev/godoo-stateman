@@ -263,6 +263,75 @@ describe('compile-time primitive guard', () => {
     await rejects(action('query = "SELECT id FROM res_partner FOR UPDATE"'), 'APP_PRIMITIVE_FORBIDDEN', /FOR UPDATE/);
   });
 
+  it('supports client action params with managed refs and passes binary schema validation', async () => {
+    const schema = {
+      format: 'godoo-schema-snapshot' as const,
+      version: 1 as const,
+      odooMajor: 18,
+      capturedAt: '2026-12-13T00:00:00Z',
+      schema: {
+        'ir.actions.client': {
+          name: { type: 'char', store: true },
+          tag: { type: 'char', store: true },
+          target: { type: 'selection', store: true, selection: [['current', 'Current']] as [string, string][] },
+          params: { type: 'binary', store: false },
+        },
+      },
+    };
+    const app = defineOwlApp({
+      ...base,
+      clientActions: [
+        {
+          id: 'board_action',
+          name: 'Board',
+          tag: 'acme_dashboard.board',
+          params: { dataset_action_id: ref('acme_dashboard.refresh'), mode: 'edit' },
+        },
+      ],
+    });
+    const { fixture, diagnostics } = await buildAppFixture(app, { schema });
+    expect(diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    expect(byId(fixture.resources).get('acme_dashboard.board_action')?.values.params).toEqual({
+      dataset_action_id: ref('acme_dashboard.refresh'),
+      mode: 'edit',
+    });
+  });
+
+  it('allows static SELECT ... FOR UPDATE/SHARE only when allowRowLocks is opted in', async () => {
+    const lockAction = (code: string, allowRowLocks = true) => ({
+      serverActions: [{ id: 'update_status', name: 'Update', model: 'res.partner', code, allowRowLocks }],
+    });
+    const validLocks = [
+      'env.cr.execute("SELECT id FROM res_partner WHERE id = %s FOR SHARE", (rec.id,))\nenv.cr.execute("SELECT id FROM res_partner WHERE id = %s FOR UPDATE", (rec.id,))',
+      'env.cr.execute(\n  "SELECT id FROM res_partner "\n  "WHERE id = %s FOR NO KEY UPDATE NOWAIT",\n  (rec.id,),\n)',
+      'env.cr.execute("SELECT id FROM res_partner FOR KEY SHARE SKIP LOCKED")',
+    ];
+    for (const code of validLocks) {
+      const { fixture } = await build(lockAction(code, true));
+      expect(fixture.resources.map(r => r.externalId)).toContain('acme_dashboard.update_status');
+    }
+
+    // Still rejected when opt-in is absent or false.
+    await rejects(lockAction(validLocks[0], false), 'APP_PRIMITIVE_FORBIDDEN', /FOR UPDATE|raw SQL/);
+
+    // Even with allowRowLocks: true, reject non-lock SQL, dynamic SQL, DML/DDL, multi-statement, comments, executemany, imports.
+    for (const bad of [
+      'env.cr.execute("UPDATE res_partner SET active = false")',
+      'env.cr.execute("DELETE FROM res_partner WHERE id = %s", (1,))',
+      'env.cr.execute("SELECT id FROM res_partner WHERE id = %s", (1,))',
+      'env.cr.execute("SELECT id FROM res_partner FOR UPDATE; DELETE FROM res_partner")',
+      'env.cr.execute("SELECT id FROM res_partner -- comment\\n FOR UPDATE")',
+      'env.cr.execute("SELECT id INTO tmp FROM res_partner FOR UPDATE")',
+      'env.cr.execute(f"SELECT id FROM {tbl} FOR UPDATE")',
+      'env.cr.execute("SELECT id FROM res_partner FOR UPDATE" + extra)',
+      'env.cr.execute("SELECT id FROM res_partner FOR UPDATE".format(x))',
+      'env.cr.execute(query_var)',
+      'env.cr.executemany("SELECT id FROM res_partner WHERE id = %s FOR UPDATE", [(1,)])',
+      'import os\nenv.cr.execute("SELECT id FROM res_partner FOR UPDATE")',
+    ])
+      await rejects(lockAction(bad, true), 'APP_PRIMITIVE_FORBIDDEN');
+  });
+
   it('refuses non-portable models and resources outside the namespace', async () => {
     await rejects({ extraResources: [resource('res.partner', 'acme_dashboard.partner', { name: 'Acme' })] }, 'APP_PRIMITIVE_FORBIDDEN', /not a portable/);
     await rejects(
@@ -298,6 +367,10 @@ describe('compile-time primitive guard', () => {
   it('validates the declarative definition', () => {
     expect(() => defineOwlApp({ ...base, namespace: 'Acme-Dashboard' })).toThrow(/namespace/);
     expect(() => defineOwlApp({ ...base, clientActions: [{ id: 'asset_js', name: 'x', tag: 'x' }] })).toThrow(/reserved/);
+    expect(() => defineOwlApp({ ...base, clientActions: [{ id: 'board_action', name: 'x', tag: 'x', params: [] as unknown as Row }] })).toThrow(/params/);
+    expect(() =>
+      defineOwlApp({ ...base, serverActions: [{ id: 'refresh', name: 'x', model: 'res.partner', code: 'pass', allowRowLocks: 'yes' as unknown as boolean }] }),
+    ).toThrow(/allowRowLocks/);
     expect(() =>
       defineOwlApp({
         ...base,

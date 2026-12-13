@@ -44,11 +44,13 @@ detectOrphans(connection, inspectionOrFixture, { namespaces, action? }): Promise
 - `assets`: `{ js?, xml?, scss? }`, each a list of `{ name, content }`. SCSS slots
   also accept plain CSS. Each XML file must be a single `<templates>` document
   without an XML declaration.
-- `clientActions`: `{ id, name, tag, target? }` as `ir.actions.client`. `params` is
-  not supported: Odoo declares it as a binary field, so an object value fails
-  schema validation.
-- `serverActions`: `{ id, name, model, code, groups? }` as `state: 'code'`
-  `ir.actions.server`. A string `model` resolves through an `ir.model` lookup.
+- `clientActions`: `{ id, name, tag, target?, params? }` as `ir.actions.client`.
+  `params` is a plain JSON-serializable object and may include `ref(...)` or
+  `lookup(...)` values (for example server-action IDs).
+- `serverActions`: `{ id, name, model, code, groups?, allowRowLocks? }` as
+  `state: 'code'` `ir.actions.server`. A string `model` resolves through an
+  `ir.model` lookup. Set `allowRowLocks: true` on a specific action to opt in to
+  static `SELECT ... FOR UPDATE` / `FOR SHARE` row-locking `.execute()` calls.
 - `menus`: `{ id, name, action?, parent?, sequence?, groups? }` as `ir.ui.menu`.
 - `extraResources`: further portable `ResourceDefinition`s (see below).
 
@@ -93,6 +95,9 @@ with `APP_PRIMITIVE_FORBIDDEN` before any fixture is produced:
   `models.TransientModel` or `models.AbstractModel` classes, use the `import` or
   `from` keyword anywhere (including after `;`) or `__import__`, call any
   `.execute(` or `.executemany(`, or contain a string with `FOR UPDATE`/`FOR SHARE`.
+  On a server action with `allowRowLocks: true`, static read-only
+  `SELECT ... FOR [NO KEY | KEY] UPDATE|SHARE` `.execute()` calls (no dynamic
+  SQL, comments, semicolons, DML/DDL or `.executemany()`) are permitted.
 
 The checks scan Python tokens, skipping comments, and are deliberately
 conservative: any `from` keyword (even `yield from`) is refused. After the guard, `buildAppFixture` runs Tier 1 `lintInspection` (with
