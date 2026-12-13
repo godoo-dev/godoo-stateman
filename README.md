@@ -177,11 +177,33 @@ unobserved, not as violations. `@godoo-dev/stateman/lint` exposes the same check
 and `@godoo-dev/stateman/report` renders reviewed plans as Markdown or HTML and
 diffs two inspections. See the [API guide](docs/index.md#policy-lint-and-reports).
 
+```sh
+npx stateman lint resources --python python3 --odoo-major 19
+```
+
+`--python <executable>` opts in to checking the Python in `ir.actions.server.code`
+and `ir.model.fields.compute` against Odoo's `safe_eval` opcode allowlist and
+forbidden names. A bundled, dependency-free verifier only compiles and disassembles
+the code with that interpreter; it never runs it. Use an interpreter matching your
+Odoo server, because bytecode differs between CPython versions. `--odoo-major`
+accepts `18` (default) or `19`. If the interpreter is missing, times out or fails,
+each snippet gets a `SAFE_EVAL_UNCHECKED` warning rather than passing silently.
+
 Behavior change: live planning now validates field values more strictly. It rejects
 writes to non-stored readonly fields (`READONLY_FIELD`; stored UI-readonly fields
 with `store: true` remain allowed), selection values outside the observed
 keys or without selection metadata (`INVALID_SELECTION`), and values whose shape does
 not fit the field type (`INVALID_FIELD_TYPE`) before any write is planned.
+
+### Install-free Owl apps
+
+`@godoo-dev/stateman/app` builds Owl + Actions apps that need no addon install.
+`defineOwlApp` and `buildAppFixture` emit a `godoo-state-fixture` v1 with one
+fixed `ir.attachment` + `ir.asset` slot per asset kind, refuse primitives that
+need a module (`ir.model`, stored fields, ORM classes, imports, raw SQL) and run
+lint. `buildDeactivationFixture` gives an asset-only rollback and `detectOrphans`
+nominates stale XML IDs in your namespaces for reviewed removal. See the
+[Owl app guide](docs/owl-apps.md).
 
 ## Policies that affect writes
 
