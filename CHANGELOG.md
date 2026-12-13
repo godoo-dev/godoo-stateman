@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.1
+
 - Support `params` (plain JSON objects, including `ref()`/`lookup()` values) on
   `ir.actions.client` in live planning, offline schema lint, and
   `@godoo-dev/stateman/app` (`OwlAppClientAction.params`).
