@@ -12,13 +12,14 @@ import { openRecoveryJournal, readRecoveryJournal } from './journal.js';
 import { evaluatePolicy, loadPolicy } from './policy.js';
 import type { PolicyInput } from './policy.js';
 import { lintInspection, parseSchemaSnapshot } from './lint.js';
+import { lintSafeEval } from './lint-safe-eval.js';
 import type { Inspection } from './inspect.js';
 import type { PlanOptions, StateConnection } from './state-types.js';
 import { StateError } from './state-types.js';
 import { equal } from './state-utils.js';
 
 const help = `Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]
-       stateman lint <file-or-directory> [--content-root <directory>] [--fixture] [--schema <snapshot.json>]
+       stateman lint <file-or-directory> [--content-root <directory>] [--fixture] [--schema <snapshot.json>] [--python <executable> [--odoo-major <18|19>]]
        stateman <plan|drift> <file-or-directory> --connection <module> [--policy <module>] [--options <json>] [--journal <json>] [--out <json>] [--fixture]
        stateman apply <reviewed-plan.json> --connection <module> --journal <json> [--policy <module>]
        stateman --help
@@ -33,6 +34,8 @@ Apply requires a durable journal for record creation; retain it across crashes a
 It receives a detached copy of the rendered input and options (and, for apply, the
 verified saved plan) before the connection module is loaded; a denial stops the run.
 Lint prints JSON diagnostics offline; it exits 1 when any diagnostic is an error.
+--python also verifies server-action and computed-field Python against Odoo's safe_eval
+rules by compiling (never executing) it with that interpreter; --odoo-major picks 18 (default) or 19.
 --fixture reads bounded portable JSON instead of executing resource modules.
 No implicit action execution, addon changes, broad live export/import or snapshots.`;
 
@@ -56,6 +59,8 @@ type CliValues = {
   connection?: string;
   policy?: string;
   schema?: string;
+  python?: string;
+  'odoo-major'?: string;
   options?: string;
   journal?: string;
   out?: string;
@@ -74,6 +79,8 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
         connection: { type: 'string' },
         policy: { type: 'string' },
         schema: { type: 'string' },
+        python: { type: 'string' },
+        'odoo-major': { type: 'string' },
         options: { type: 'string' },
         journal: { type: 'string' },
         out: { type: 'string' },
@@ -113,8 +120,18 @@ function checkUsage(command: string | undefined, path: string | undefined, count
   if (!offlineCommands.includes(command!) && !values.connection) throw new StateError('CONNECTION_REQUIRED', 'Select an explicit --connection module');
   if (command === 'apply' && values.fixture) throw new StateError('USAGE', 'Apply takes a reviewed plan, not a fixture');
   if (values.schema && command !== 'lint') throw new StateError('USAGE', '--schema applies to lint only');
+  checkSafeEvalFlags(command!, values);
   if (values.policy !== undefined && offlineCommands.includes(command!)) throw new StateError('USAGE', '--policy applies to plan, drift and apply only');
   if (values.policy !== undefined && !values.policy.trim()) throw new StateError('POLICY_INVALID', '--policy requires a non-empty module path');
+}
+
+function checkSafeEvalFlags(command: string, values: CliValues): void {
+  const { python, 'odoo-major': major } = values;
+  if (python === undefined && major === undefined) return;
+  if (command !== 'lint') throw new StateError('USAGE', '--python and --odoo-major apply to lint only');
+  if (python !== undefined && !python.trim()) throw new StateError('USAGE', '--python requires a non-empty executable');
+  if (major !== undefined && !['18', '19'].includes(major)) throw new StateError('USAGE', '--odoo-major must be 18 or 19');
+  if (major !== undefined && python === undefined) throw new StateError('USAGE', '--odoo-major requires --python');
 }
 
 function checkJournal(command: string, path: string, values: CliValues): void {
@@ -158,9 +175,12 @@ async function planCommand(command: string, input: Inspection, options: PlanOpti
   return command === 'drift' && 'converged' in result && !result.converged ? 2 : 0;
 }
 
+const odooMajor = (values: CliValues): 18 | 19 | undefined => (values['odoo-major'] === undefined ? undefined : (Number(values['odoo-major']) as 18 | 19));
+
 async function lintCommand(input: Inspection, values: CliValues): Promise<number> {
   const schema = values.schema ? parseSchemaSnapshot(await readFile(values.schema, 'utf8')) : undefined;
   const diagnostics = lintInspection(input, { schema });
+  if (values.python !== undefined) diagnostics.push(...(await lintSafeEval(input, { python: values.python, odooMajor: odooMajor(values) })));
   console.log(JSON.stringify(diagnostics, null, 2));
   return diagnostics.some(d => d.severity === 'error') ? 1 : 0;
 }

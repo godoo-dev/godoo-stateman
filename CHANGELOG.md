@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `@godoo-dev/stateman/app` for install-free Owl + Actions apps:
+  `defineOwlApp` and `buildAppFixture` emit a `godoo-state-fixture` v1 with fixed
+  logical `ir.attachment` + `ir.asset` slots per asset kind (JS, XML, SCSS), so
+  renaming source files never orphans records. Builds refuse `ir.model`, stored
+  fields, non-portable models, ORM model classes, imports and raw SQL or row
+  locking (`APP_PRIMITIVE_FORBIDDEN`) and fail on lint (`APP_LINT_FAILED`) or
+  optional `safe_eval` errors (`APP_SAFE_EVAL_FAILED`). `buildDeactivationFixture`
+  deactivates only the asset slots, and read-only `detectOrphans` proposes
+  `Removal` candidates from `ir.model.data` in the given namespaces. See
+  [docs/owl-apps.md](docs/owl-apps.md), which also covers `/web` smoke checks and measuring
+  `computedField()` cost.
 - **Behavior change:** planning now rejects writes to non-stored readonly fields
   (`READONLY_FIELD`; stored UI-readonly fields with `store: true` remain allowed),
   selection values outside the observed selection keys or
@@ -17,6 +28,12 @@
 - Add `@godoo-dev/stateman/lint` and `stateman lint`: offline domain, MIS
   expression and QWeb/XPath checks, plus field checks against a captured
   `SchemaSnapshot`.
+- Add optional Python `safe_eval` verification: `lintSafeEval` and
+  `stateman lint --python <executable> [--odoo-major 18|19]` compile (never
+  execute) server-action and manual compute code with a bundled zero-dependency
+  verifier and report forbidden opcodes, dunder or unsafe names and syntax errors
+  (`SAFE_EVAL_OPCODE`, `SAFE_EVAL_NAME`, `SAFE_EVAL_SYNTAX`). An unavailable or
+  failing interpreter yields `SAFE_EVAL_UNCHECKED` warnings, never a silent pass.
 - `StateClient.searchRead` and `StateClient.call` declare their domain and argument
   lists as `unknown[]` instead of `any[]`. Existing client implementations remain
   assignable and callers are unaffected.

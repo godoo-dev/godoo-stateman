@@ -23,6 +23,9 @@
       ],
       "@godoo-dev/stateman/lint": [
         "./src/lint.ts"
+      ],
+      "@godoo-dev/stateman/app": [
+        "./src/app.ts"
       ]
     }
   },

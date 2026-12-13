@@ -13,6 +13,8 @@ import { copy, record } from './state-utils.js';
 
 export type { LintDiagnostic, SchemaSnapshot } from './lint-types.js';
 export { xpathProblem } from './lint-xml.js';
+export { lintSafeEval } from './lint-safe-eval.js';
+export type { SafeEvalLintOptions } from './lint-safe-eval.js';
 
 const invalid = (message: string): never => {
   throw new StateError('INVALID_SCHEMA_SNAPSHOT', message);

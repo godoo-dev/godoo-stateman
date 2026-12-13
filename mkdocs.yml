@@ -31,4 +31,5 @@ plugins:
 
 nav:
   - Home: index.md
+  - Install-free Owl apps: owl-apps.md
   - Python Reference: python-reference.md

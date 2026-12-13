@@ -458,6 +458,12 @@ create receipts and ordinary re-plan/review/retry path.
 
 See the [computed-field and MIS guide](computed-fields-mis.md) for authoring, adoption, scope and verification limits.
 
+## Install-free Owl apps
+
+`@godoo-dev/stateman/app` compiles an Owl + Actions app into a `godoo-state-fixture`
+with fixed asset slots, compile-time primitive guards, a rollback fixture and
+read-only orphan detection. See the [Owl app guide](owl-apps.md).
+
 ## Policy, lint and reports
 
 ### Field-value validation
@@ -519,11 +525,28 @@ lintInspection(inspection, { schema?: SchemaSnapshot }): LintDiagnostic[]
 validateAgainstSchema(inspection, snapshot): LintDiagnostic[]
 captureSchemaSnapshot(plan, { capturedAt? }) | captureSchemaSnapshot({ odooMajor, schema, requiredAddons?, capturedAt? })
 parseSchemaSnapshot(json): SchemaSnapshot
+lintSafeEval(inspection, { python?, odooMajor?: 18 | 19, timeoutMs?, maxInputBytes?, maxOutputBytes? }): Promise<LintDiagnostic[]>
 ```
 
+`lintSafeEval` is the only asynchronous, non-pure lint function and is opt-in
+(`stateman lint --python <executable> [--odoo-major 18|19]`). It collects
+`ir.actions.server.code` and `ir.model.fields.compute` strings (both `exec` mode)
+and, only when there are any, runs the bundled `bin/safe-eval-check.py` with
+`<python> -I` (no shell) and sends the snippets on stdin. The verifier compiles and
+disassembles; it never executes or imports snippet code. It walks every nested code
+object and reports `SAFE_EVAL_SYNTAX` (does not compile, including hostile nesting),
+`SAFE_EVAL_OPCODE` (an opcode outside Odoo's allowlist, such as `IMPORT_NAME` or
+`STORE_ATTR`) and `SAFE_EVAL_NAME` (a name containing `__` or an unsafe attribute
+such as `f_globals` or `mro`), all errors. Bytecode depends on the CPython version,
+so use the interpreter your Odoo runs on. `odooMajor` defaults to 18 and other
+values are rejected with `USAGE`. A missing interpreter, a timeout (default 10 s),
+a non-zero exit, output over `maxOutputBytes` (default 4 MiB) or malformed output
+yields one `SAFE_EVAL_UNCHECKED` warning per snippet; a request over
+`maxInputBytes` (default 10 MiB) throws `SAFE_EVAL_INPUT_TOO_LARGE`.
+
 A `LintDiagnostic` has `code`, `severity` (`error`, `warning` or `info`),
-`externalId` and a `message`, plus optional `field` and `path`. All functions are
-pure: no evaluation, network or filesystem access. A `SchemaSnapshot` (format
+`externalId` and a `message`, plus optional `field` and `path`. All synchronous
+lint functions are pure: no evaluation, network or filesystem access. A `SchemaSnapshot` (format
 `godoo-schema-snapshot`, version 1) holds `odooMajor`, optional `requiredAddons`,
 an optional caller-supplied `capturedAt` (capture never reads the clock) and the
 `fields_get` metadata a plan observed.
