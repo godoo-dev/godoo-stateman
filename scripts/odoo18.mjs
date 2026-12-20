@@ -31,7 +31,7 @@ if (major === 19) {
   assert.equal(baseline.sourceHead, manifest.sourceHead);
 }
 const consumerInput = frozenConsumer(artifactDir); // Validate before provisioning.
-// Image pins live in scripts/images so Dependabot can update them.
+// Image pins live in scripts/images so Renovate can update them.
 const pinnedImage = name => readFileSync(join(root, 'scripts', 'images', name + '.Dockerfile'), 'utf8').match(/^FROM (\S+)$/m)[1];
 const image = pinnedImage('odoo' + major),
   postgresImage = pinnedImage('postgres');

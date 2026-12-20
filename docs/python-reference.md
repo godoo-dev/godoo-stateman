@@ -78,7 +78,7 @@ reach imports and arbitrary I/O. Do not evaluate configurations from untrusted
 authors without a separate security boundary.
 
 Python >=3.14 and uv are required. The `godoo-py` libraries resolve from PyPI;
-`uv.lock` keeps the versions the reference was written against, and Dependabot
+`uv.lock` keeps the versions the reference was written against, and Renovate
 proposes updates. To try unreleased `godoo-py` source, install it editable
 into the environment with `uv pip install -e PATH`.
 
