@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0
+
 - TypeScript apply saves each record with its ready relation commands in one
   `web_save`. A failed line rolls back that save. Earlier documents may remain
   committed. Regenerate affected plans before applying them.
