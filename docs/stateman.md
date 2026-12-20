@@ -156,8 +156,8 @@ Native verification distinguishes source simulation, an exact archived package
 installed without sibling imports, and owned disposable Odoo 18. Keep source,
 lock, artifact hashes, observed versions and cleanup proof attributable to the
 candidate; later-major qualification follows 18 for the same candidate. The
-[verifier](../.agents/skills/godoo-stateman-verification/SKILL.md) owns the concrete
-commands. The CI `required` aggregate rejects missing/failed mandatory results;
+[README](../README.md#required-checks) gives the concrete commands. The CI
+`required` aggregate rejects missing/failed mandatory results;
 workflow wiring alone does not establish remote enforcement.
 
 Each release retains its own version and the LGPL notices/corresponding source.
@@ -168,8 +168,10 @@ deployment authority. Application resource migration, custom addons, business
 acceptance, connections, staging and CI/CD remain application-owned. Supplier
 completion does not close consumer acceptance or transfer existing holdings.
 
-Known supplier follow-ups belong in this repository's
-[issues](https://github.com/godoo-dev/godoo-stateman/issues). The
+Report bugs and requests in this repository's
+[issues](https://github.com/godoo-dev/godoo-stateman/issues). Maintainers track
+known supplier follow-ups in the development hub this project is developed
+from. The
 [planning RPC-growth report](https://github.com/godoo-dev/godoo-stateman/issues/5)
 remains untriaged: its interrupted timing is a lower bound, and no measured
 baseline or performance fix is established. Private deployment

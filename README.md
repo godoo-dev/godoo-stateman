@@ -306,19 +306,16 @@ for the exact same candidate. It is not part of ordinary18 qualification. The CI
 `required` aggregate fails if mandatory checks are skipped/cancelled/failed. Remote
 protection and hosted execution remain separate evidence. Python publication and
 docs deployment workflows are retired. npm publication is an explicit manual
-operation; see [release preparation](docs/releasing.md) and the
-[concrete verifier](.agents/skills/godoo-stateman-verification/SKILL.md) for proof,
-isolation, installed supplier qualification and coverage limits.
+operation; see [release preparation](docs/releasing.md).
 
-## Project procedures
+## Reports and changes
 
-Maintainer procedures live in `.agents/skills`: the
-[capture procedure](.agents/skills/godoo-stateman-capture/SKILL.md) for GitHub
-issues and routing findings to their owners, the
-[documentation procedure](.agents/skills/godoo-stateman-docs/SKILL.md) for
-canonical docs and Atlas markers, and the
-[verifier](.agents/skills/godoo-stateman-verification/SKILL.md) for the checks
-above. Changes are delivered as pull requests to `main`.
+Maintainers deliver changes as pull requests to `main`. Their procedures are
+not part of this repository.
+
+Report bugs and requests in this repository's
+[issues](https://github.com/godoo-dev/godoo-stateman/issues). Pull requests
+are not accepted; only collaborators can open them.
 
 ## Semantic navigation
 

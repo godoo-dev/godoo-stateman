@@ -5,7 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { hash } from './release.mjs';
-import { fixture, load, write } from './release-fixture.mjs';
+import { fixture, fixtureGit, load, write } from './release-fixture.mjs';
 import { parseRecovery, recoverCandidate, unpackArtifact } from './recover-release.mjs';
 
 const repository = 'godoo-dev/godoo-stateman';
@@ -18,8 +18,8 @@ function recoveryFixture(t) {
   f.proof.candidateManifestSha256 = hash(join(f.directory, 'manifest.json'));
   write(join(f.directory, 'odoo18-result.json'), f.proof);
   const publisherRoot = join(dirname(f.root), 'publisher');
-  execFileSync('git', ['clone', f.root, publisherRoot], { stdio: 'ignore' });
-  const git = (...args) => execFileSync('git', args, { cwd: publisherRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  f.git('clone', f.root, publisherRoot);
+  const git = fixtureGit(publisherRoot);
   git('config', 'user.email', 'control@example.invalid');
   git('config', 'user.name', 'Recovery control');
   write(join(publisherRoot, 'recovery.txt'), 'current publisher, distinct original source');
