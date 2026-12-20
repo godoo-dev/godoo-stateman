@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- TypeScript apply saves each record with its ready relation commands in one
+  `web_save`. A failed line rolls back that save. Earlier documents may remain
+  committed. Regenerate affected plans before applying them.
+- Use `@godoo-dev/client` `^0.11.0` and `@godoo-dev/introspection` `^0.3.2`.
+  The Python reference still uses separate writes pending a `godoo-client`
+  release with `document_save`.
+
 ## 0.3.1
 
 - Support `params` (plain JSON objects, including `ref()`/`lookup()` values) on

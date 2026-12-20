@@ -24,20 +24,42 @@ export interface PlanState {
 }
 interface Pending {
   operations: Mutation[];
-  links: Mutation[];
-  exactUnlinks: Mutation[];
+  deferred: Mutation[];
+  relations: Mutation[];
+  unlinks: Mutation[];
 }
 
 export async function buildOperations(ctx: PlanContext, state: PlanState): Promise<Mutation[]> {
-  const pending: Pending = { operations: [], links: [], exactUnlinks: [] };
+  const pending: Pending = { operations: [], deferred: [], relations: [], unlinks: [] };
   for (const id of state.order) await diffResource(ctx, state, ctx.all.get(id)!, pending);
   const operations = pending.operations;
-  operations.push(...pending.links, ...pending.exactUnlinks);
-  await explicitUnlinks(ctx, state, operations);
+  await explicitUnlinks(ctx, state, pending.unlinks);
+  groupDocuments(operations, [...pending.relations, ...pending.unlinks]);
+  operations.push(...pending.deferred);
   await removals(ctx, operations);
   const deactivate = cronToggles(ctx, state, operations);
   orderOperations(ctx, state, operations, deactivate);
   return operations;
+}
+
+// Fold commands before scheduling so the reviewed operation, its dependencies
+// and its result all describe the same transaction.
+function groupDocuments(operations: Mutation[], relations: Mutation[]): void {
+  const documents = new Map(operations.filter(op => op.type !== 'adopt').map(op => [op.externalId, op]));
+  const keys = new Set<string>();
+  for (const relation of relations) {
+    if (keys.has(relation.key)) fail('DUPLICATE_OPERATION', `Duplicate operation ${relation.key}`);
+    keys.add(relation.key);
+    const document = documents.get(relation.externalId);
+    if (!document) {
+      documents.set(relation.externalId, relation);
+      operations.push(relation);
+      continue;
+    }
+    for (const [field, commands] of Object.entries(relation.values)) {
+      document.values[field] = [...((document.values[field] ?? []) as unknown[]), ...(commands as unknown[])];
+    }
+  }
 }
 
 function op(ctx: PlanContext, resource: InspectedResource, type: Mutation['type'], values: Row, suffix: string = type, opContext?: Row): Mutation {
@@ -56,19 +78,21 @@ function op(ctx: PlanContext, resource: InspectedResource, type: Mutation['type'
 async function diffResource(ctx: PlanContext, state: PlanState, resource: InspectedResource, pending: Pending): Promise<void> {
   const id = resource.externalId;
   const scalar: Row = {},
-    relation: Row = {};
+    relation: Row = {},
+    deferred: Row = {};
   for (const [name, raw] of Object.entries(state.desired.get(id)!).sort(([a], [b]) => a.localeCompare(b))) {
     const field = ctx.schema[resource.model][name];
-    if (isCompanyValues(raw)) await diffCompanyValues(ctx, state, resource, name, raw, field, pending.links);
-    else await diffField(ctx, state, resource, name, raw, field, { scalar, relation, exactUnlinks: pending.exactUnlinks });
+    if (isCompanyValues(raw)) await diffCompanyValues(ctx, state, resource, name, raw, field, pending.deferred);
+    else await diffField(ctx, state, resource, name, raw, field, { scalar, relation, deferred, unlinks: pending.unlinks });
   }
   if (resource.model === 'ir.cron') {
     if (typeof state.desired.get(id)!.active === 'boolean') delete scalar.active;
     if (!ctx.bindings[id]) scalar.active = false;
   }
   recordOperations(ctx, state, resource, scalar, pending.operations);
-  if (Object.keys(relation).length) pending.links.push(op(ctx, resource, 'link', relation));
-  translationOperations(ctx, state, resource, pending.links);
+  if (Object.keys(relation).length) pending.relations.push(op(ctx, resource, 'link', relation));
+  if (Object.keys(deferred).length) pending.deferred.push(op(ctx, resource, 'link', deferred, 'children'));
+  translationOperations(ctx, state, resource, pending.deferred);
 }
 
 async function diffCompanyValues(
@@ -107,7 +131,7 @@ async function diffCompanyValues(
   }
 }
 
-type FieldTargets = { scalar: Row; relation: Row; exactUnlinks: Mutation[] };
+type FieldTargets = { scalar: Row; relation: Row; deferred: Row; unlinks: Mutation[] };
 async function diffField(
   ctx: PlanContext,
   state: PlanState,
@@ -152,7 +176,7 @@ function diffRelation(
   if (isExact(raw)) {
     if (ctx.bindings[id] && !Array.isArray(state.actual.get(id)![name])) fail('EXACT_VISIBILITY', `${id}.${name}: incomplete relation read`);
     // Explicit empty initial membership suppresses server defaults on a
-    // new record. Desired targets are linked after their identities exist.
+    // new record. Append desired links after the clear in the same save.
     // This is never emitted for an existing record or an ordinary list.
     if (!ctx.bindings[id]) targets.scalar[name] = [[6, 0, []]];
     const exactState = state.exactState.get(exactKey(id, name))!;
@@ -161,10 +185,17 @@ function diffRelation(
       if (typeof target === 'number' && !exactState.inScope.includes(target))
         fail('EXACT_VISIBILITY', `${id}.${name}: desired target ${target} is outside the owned company scope`);
     const unexpected = current.filter(linked => !value.includes(linked));
-    if (unexpected.length) targets.exactUnlinks.push(op(ctx, resource, 'unlink', { [name]: unexpected.map(linked => [3, linked, 0]) }, `unlink:${name}`));
+    if (unexpected.length) targets.unlinks.push(op(ctx, resource, 'unlink', { [name]: unexpected.map(linked => [3, linked, 0]) }, `unlink:${name}`));
   }
   const missing = value.filter(v => typeof v !== 'number' || !current.includes(v));
-  if (missing.length) targets.relation[name] = missing.map(v => [4, v, 0]);
+  for (const target of missing) {
+    // A scoped child's inverse needs the new parent ID first. Its link is
+    // separate, even when other targets on the same field can save now.
+    const scope = isResourceRef(target) ? ctx.all.get(target.externalId)?.parentScope : undefined;
+    const deferred = !ctx.bindings[id] && scope?.parentExternalId === id && scope.inverseField;
+    const values = deferred ? targets.deferred : targets.relation;
+    ((values[name] ??= []) as unknown[]).push([4, target, 0]);
+  }
 }
 
 function recordOperations(ctx: PlanContext, state: PlanState, resource: InspectedResource, scalar: Row, operations: Mutation[]): void {
@@ -311,7 +342,8 @@ function operationDependencies(ctx: PlanContext, state: PlanState, operation: Mu
   // Raw symbolic values survive in desired, even when existing target IDs
   // were resolved to numbers in the concrete mutation. Parent child links
   // wait for the child's full work, whose inverse only needs parent identity.
-  for (const field of Object.keys(operation.values)) walkRefs(state.desired.get(operation.externalId)?.[field], prerequisite);
+  // The creation graph already covers all create references except deferred child inverses.
+  if (operation.type !== 'create') for (const field of Object.keys(operation.values)) walkRefs(state.desired.get(operation.externalId)?.[field], prerequisite);
   for (const pause of deactivate) deps.add(pause.key);
   if (operation.type === 'activate') {
     for (const candidate of operations) if (candidate.type !== 'activate') deps.add(candidate.key);

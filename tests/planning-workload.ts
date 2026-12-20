@@ -69,9 +69,9 @@ export function planningWorkload(size: number) {
     calls.push(JSON.parse(JSON.stringify({ model, domain, ...options })));
     return read(model, domain, options);
   };
-  store.call = async <T = unknown>(model: string, method: string) => {
-    schemas.push(model);
-    return call<T>(model, method);
+  store.call = async <T = unknown>(model: string, method: string, ...rest: [unknown[]?, Row?]) => {
+    if (method === 'fields_get') schemas.push(model);
+    return call<T>(model, method, ...rest);
   };
   return {
     store,

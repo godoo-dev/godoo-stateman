@@ -106,8 +106,8 @@ describe('protected computed-field resources', () => {
       if (model === 'ir.model.fields') afterCreate = true;
       return id;
     };
-    fake.call = async <T>(model: string, method: string) => {
-      const result = await call<Row>(model, method);
+    fake.call = async <T>(model: string, method: string, ...rest: [unknown[]?, Row?]) => {
+      const result = await call<Row>(model, method, ...rest);
       if (model === 'x' && afterCreate) delete result.x_allocation;
       return result as T;
     };

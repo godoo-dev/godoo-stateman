@@ -77,7 +77,12 @@ export class FakeClient implements StateClient {
     }
     return id;
   }
-  async call<T = unknown>(model: string, method: string): Promise<T> {
+  async call<T = unknown>(model: string, method: string, args: unknown[] = [], kwargs: Row = {}): Promise<T> {
+    if (method === 'web_save') {
+      const [ids, values] = args as [number[], Row];
+      if (!ids.length) return [{ id: await this.create(model, values) }] as T;
+      return ((await (this as StateClient).write(model, ids, values, kwargs.context as Row)) ? [{ id: ids[0] }] : []) as T;
+    }
     if (method !== 'fields_get') throw new Error(`Unexpected non-read method ${method}`);
     if (this.schemaError) throw this.schemaError;
     if (!this.schema[model]) throw new Error(`Unknown model ${model}`);

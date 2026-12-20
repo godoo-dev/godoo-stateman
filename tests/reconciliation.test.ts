@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { OdooAccessError, OdooNetworkError, OdooSafetyError } from '@godoo-dev/client';
 import { apply, children, drift, inspectResources, lookup, plan, ref, resource } from '../src/index.js';
 import type { RecoveryReceipt, ResourceDefinition } from '../src/index.js';
@@ -117,6 +117,31 @@ describe('concrete resource planning and convergence', () => {
       plan([resource('x', 'fixture.a', { parent_id: ref('fixture.b') }), resource('x', 'fixture.b', { parent_id: ref('fixture.a') })], client.connection()),
     ).rejects.toMatchObject({ code: 'RESOURCE_CYCLE' });
     expect(client.mutations).toEqual([]);
+  });
+  it('saves a record and its links together and stops after a rejected document', async () => {
+    const client = new FakeClient();
+    const tag = client.seed('x', {});
+    const first = client.seed('x', {}, 'fixture.first');
+    const second = client.seed('x', { name: 'Before' }, 'fixture.second');
+    const defs = [
+      resource('x', 'fixture.first', { name: 'Committed' }),
+      resource('x', 'fixture.second', { name: 'After', items: [tag] }, { dependsOn: ['fixture.first'] }),
+      resource('x', 'fixture.last', {}, { dependsOn: ['fixture.second'] }),
+    ];
+    const call = vi.spyOn(client, 'call');
+    client.failure = (_method, _model, values) => (values?.items ? new Error('Rejected link') : undefined);
+    const result = await apply(await plan(defs, client.connection()), client.connection(), { journal: journal(client) });
+    expect(call.mock.calls.filter(([, method]) => method === 'web_save').map(([, , args]) => args)).toEqual([
+      [[first], { name: 'Committed' }],
+      [[second], { name: 'After', items: [[4, tag, 0]] }],
+    ]);
+    expect(result.results.map(r => r.status)).toEqual(['committed', 'failed', 'skipped']);
+    expect(client.data.x.find(row => row.id === second)?.name).toBe('Before');
+  });
+  it('refuses JSON that the document client would reinterpret as relation edits', async () => {
+    await expect(plan([resource('x', 'fixture.x', { payload: { $commands: [] } })], new FakeClient().connection())).rejects.toMatchObject({
+      code: 'RELATION_VALUE',
+    });
   });
   it('creates required M2O inverses before linking O2M children and scopes adoption to the actual parent', async () => {
     const client = new FakeClient();
@@ -263,6 +288,7 @@ describe('stale plans and recoverable partial RPCs', () => {
     );
     expect(result.ok).toBe(false);
     expect(result.results[0].error).toBe(blocked);
+    expect(sink.receipts.get('fixture.a')?.state).toBe('pending');
     expect(result.skipped).toBe(1);
     const other = new FakeClient();
     other.seed('document.page.tag', { name: 'Manual tag' });

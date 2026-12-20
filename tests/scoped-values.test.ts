@@ -159,7 +159,7 @@ it('refuses hidden relation-read links independently of field domains', async ()
   expect(store.mutations).toHaveLength(0);
 });
 
-it('preserves links outside the authorized company partition and retries partial unlinks', async () => {
+it('preserves links outside the authorized company partition and retries the whole document on an unlink failure', async () => {
   const { store, companies, context } = scopedStore();
   store.schema.x.company_id = { type: 'many2one', relation: 'res.company' };
   const foreignCompany = store.seed('res.company', { name: 'Outside authorized scope' });
@@ -167,13 +167,25 @@ it('preserves links outside the authorized company partition and retries partial
     extra = store.seed('x', { company_id: companies[0] }),
     foreign = store.seed('x', { company_id: foreignCompany });
   const root = store.seed('x', { items: [extra, foreign] }, 'scope.root');
-  const desired = [resource('x', 'scope.root', { items: exact([shared]) })];
+  const desired = [resource('x', 'scope.root', { name: 'Updated', items: exact([shared]) })];
   const reviewed = await plan(desired, store.connection(), { context });
-  expect(reviewed.operations.map(op => op.type)).toEqual(['link', 'unlink']);
-  store.failure = (_method, _model, values) => ((values?.items as number[][] | undefined)?.[0][0] === 3 ? new Error('unlink refused') : undefined);
+  expect(reviewed.operations).toMatchObject([
+    {
+      type: 'update',
+      values: {
+        name: 'Updated',
+        items: [
+          [4, shared, 0],
+          [3, extra, 0],
+        ],
+      },
+    },
+  ]);
+  store.failure = (_method, _model, values) =>
+    (values?.items as number[][] | undefined)?.some(([command]) => command === 3) ? new Error('unlink refused') : undefined;
   const partial = await apply(reviewed, store.connection());
   expect(partial.ok).toBe(false);
-  expect(store.data.x.find(row => row.id === root)?.items).toEqual([extra, foreign, shared]);
+  expect(store.data.x.find(row => row.id === root)).toMatchObject({ name: false, items: [extra, foreign] });
   store.failure = undefined;
   const retry = await apply(await plan(desired, store.connection(), { context }), store.connection());
   expect(retry.ok).toBe(true);
@@ -194,6 +206,7 @@ it('suppresses server M2M defaults only for exact creates', async () => {
   };
   for (const [id, value, expected] of [
     ['scope.exact', exact([]), []],
+    ['scope.linked', exact([defaultTarget]), [defaultTarget]],
     ['scope.additive', [], [defaultTarget]],
   ] as const) {
     const result = await apply(await plan([resource('x', id, { items: value })], store.connection(), { context }), store.connection(), { journal });
