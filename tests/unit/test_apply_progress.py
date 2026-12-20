@@ -32,9 +32,11 @@ class FailingClient:
         if self.fail_on_mutation is not None and self._mutations == self.fail_on_mutation:
             raise RuntimeError("RPC boom")
 
-    async def write(self, model: str, ids: list[int], vals: dict[str, Any]) -> bool:
+    async def document_save(
+        self, model: str, vals: dict[str, Any], specification: dict[str, Any], *, record_id: int | None
+    ) -> list[dict[str, Any]]:
         self._maybe_fail()
-        return True
+        return [{"id": record_id}]
 
     async def create(self, model: str, vals: dict[str, Any]) -> int:
         self._maybe_fail()

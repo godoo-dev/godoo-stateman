@@ -155,8 +155,8 @@ a transaction or a concurrent-writer lock. Keep an environment under one operato
 TypeScript apply sends a record and its ready relation edits in one Odoo
 `web_save`. A rejected line rolls back that save. Earlier documents can remain
 committed. See [apply and failure handling](docs/index.md#apply-and-failure-handling)
-for the boundaries between saves. The retained Python implementation still uses
-separate writes pending a `godoo-client` release with `document_save`.
+for the boundaries between saves. The [Python reference](docs/python-reference.md)
+also saves each document through `godoo-client>=0.5.0`.
 
 ### Policy gate, lint and review reports
 

@@ -2,7 +2,7 @@
 
 Uses a recording mock client and a stub registry — no Docker. Asserts:
 - DELETE → client.unlink called
-- ARCHIVE on archivable=True → client.write({"active": False})
+- ARCHIVE on archivable=True → client.document_save with active=False
 - ARCHIVE on archivable=False → ExecResult.error wraps ArchiveNotSupportedError,
   ZERO client mutation calls, and execute_plan does NOT raise
 - REJECT → no client call
@@ -27,11 +27,11 @@ from godoo_stateman.types.schema import VersionedFieldSchema, VersionedModelSche
 
 
 class RecordingClient:
-    """Records every create/write/unlink call for assertions."""
+    """Records every create/document_save/unlink call for assertions."""
 
     def __init__(self) -> None:
         self.creates: list[tuple[str, dict[str, Any]]] = []
-        self.writes: list[tuple[str, list[int], dict[str, Any]]] = []
+        self.saves: list[tuple[str, int | None, dict[str, Any]]] = []
         self.unlinks: list[tuple[str, list[int]]] = []
         self.searches: list[Any] = []
 
@@ -39,9 +39,11 @@ class RecordingClient:
         self.creates.append((model, vals))
         return 999
 
-    async def write(self, model: str, ids: list[int], vals: dict[str, Any]) -> bool:
-        self.writes.append((model, ids, vals))
-        return True
+    async def document_save(
+        self, model: str, vals: dict[str, Any], specification: dict[str, Any], *, record_id: int | None
+    ) -> list[dict[str, Any]]:
+        self.saves.append((model, record_id, vals))
+        return [{"id": record_id}]
 
     async def unlink(self, model: str, ids: list[int]) -> bool:
         self.unlinks.append((model, ids))
@@ -54,7 +56,7 @@ class RecordingClient:
 
     @property
     def mutation_count(self) -> int:
-        return len(self.creates) + len(self.writes) + len(self.unlinks)
+        return len(self.creates) + len(self.saves) + len(self.unlinks)
 
 
 class StubRegistry:
@@ -145,7 +147,7 @@ async def test_archive_archivable_writes_active_false() -> None:
         StubRegistry(archivable=True), _console(),
     )
 
-    assert client.writes == [("test.model", [8], {"active": False})]
+    assert client.saves == [("test.model", 8, {"active": False})]
     assert result.error is None
 
 
@@ -197,6 +199,6 @@ async def test_archive_preflight_runs_before_any_write(archivable: bool) -> None
     )
 
     if archivable:
-        assert len(client.writes) == 1
+        assert len(client.saves) == 1
     else:
-        assert len(client.writes) == 0
+        assert len(client.saves) == 0

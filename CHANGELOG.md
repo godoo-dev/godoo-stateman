@@ -6,8 +6,9 @@
   `web_save`. A failed line rolls back that save. Earlier documents may remain
   committed. Regenerate affected plans before applying them.
 - Use `@godoo-dev/client` `^0.11.0` and `@godoo-dev/introspection` `^0.3.2`.
-  The Python reference still uses separate writes pending a `godoo-client`
-  release with `document_save`.
+- The Python reference now requires `godoo-client>=0.5.0`. Apply saves each
+  record with its relation commands in one `web_save`. A failed command
+  rolls back that save. Earlier documents can remain committed.
 
 ## 0.3.1
 

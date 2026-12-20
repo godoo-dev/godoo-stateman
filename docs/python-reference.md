@@ -1,8 +1,8 @@
 # Python implementation reference
 
-This describes the Python source retained at `db7b260` on 2026-10-22. It is an
-incomplete prior implementation, useful for design and tests while standalone
-TypeScript delivery proceeds. It is not a commitment to publish or finish a parallel
+The Python reference builds on the source retained at `db7b260` on 2026-10-22.
+It remains an incomplete prior implementation, useful for design and tests
+while standalone TypeScript delivery proceeds. It is not a commitment to publish or finish a parallel
 Python product. Existing Python build metadata declares LGPL-3.0-or-later; preserve
 its notices. The successor's distribution/license decision is separate.
 
@@ -47,11 +47,22 @@ The first three use `GODOO_URL`, `GODOO_DB`, `GODOO_USER`, `GODOO_PASSWORD` thro
 fact, not a recommended successor interface. Never log connection objects or
 passwords. `plan` reads the remote instance; `apply` and `import` mutate it.
 
-The apply executor records committed, failed and skipped work and stops on failure.
-Each RPC can commit independently: whole-run rollback is unavailable. A create
-followed by failed XML-ID write requires a recoverable result and must not cause
-blind duplicate creates. Archive/delete need concrete owned targets and writable
-schema support; relation removal and target deletion are different operations.
+<!-- atlas: base/web-document-read-save -->
+The executor calls `OdooClient.document_save()` from `godoo-client>=0.5.0` once
+per create, update or archive. Each `web_save` includes the record's fields and
+relation commands. If Odoo rejects a command, that entire save rolls back.
+The executor stops, reports the failing step and skips later steps. Earlier
+documents may already have committed.
+
+Many-to-many values replace the whole set, including when the list is empty.
+Apply rejects a direct field object with a `$commands` key because the client
+would interpret it as relation edits. Archive still checks that the model
+supports `active`. Delete uses `unlink`.
+
+A save must return one positive record ID matching the target on updates
+and archives. XML-ID registration follows a create in a separate RPC. If
+registration fails or the save result is uncertain, check the remote record
+before retrying to avoid duplicate creates.
 The TS contract strengthens ownership/adoption beyond merely finding an XML ID.
 
 These statements come from source inspection. They do not prove the complete
