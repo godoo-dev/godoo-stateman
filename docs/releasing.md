@@ -124,6 +124,8 @@ registry-byte or installed-consumer checks distinct from that result.
 Run `node --test scripts/release.test.mjs scripts/recover-release.test.mjs` for the
 no-network/no-publication controls, also included in `npm run check`. They exercise
 identity/proof tampering, same-byte recovery, reservations and failure propagation.
+The tests disable Git hooks only for commands that set up and modify their
+temporary repositories so host hooks cannot add files to the release candidate.
 These local simulations do not establish hosted environment enforcement, npm
 provenance for an older-source archive, publisher access or registry acceptance.
 The recovery provenance identifies the current publisher workflow commit; the

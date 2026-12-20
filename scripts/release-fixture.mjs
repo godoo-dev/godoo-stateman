@@ -10,6 +10,9 @@ export const write = (path, value) => {
   writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value));
 };
 export const load = path => JSON.parse(readFileSync(path, 'utf8'));
+export function fixtureGit(cwd) {
+  return (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
 export function fixture(t) {
   const area = mkdtempSync(join(tmpdir(), 'stateman-release-controls-'));
   t.after(() => rmSync(area, { recursive: true, force: true }));
@@ -18,7 +21,7 @@ export function fixture(t) {
     unpack = join(area, 'unpack/package');
   mkdirSync(directory, { recursive: true });
   mkdirSync(root);
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = fixtureGit(root);
   git('init', '-b', 'main');
   git('config', 'user.email', 'control@example.invalid');
   git('config', 'user.name', 'Release control');
@@ -37,7 +40,9 @@ export function fixture(t) {
   git('add', '.');
   git('commit', '-m', 'fixture');
   const origin = join(area, 'origin.git');
-  execFileSync('git', ['init', '--bare', origin], { stdio: 'ignore' });
+  git('init', '--bare', origin);
+  // The receiving end of a local push does not inherit the sender's -c options.
+  git('-C', origin, 'config', 'core.hooksPath', '/dev/null');
   git('remote', 'add', 'origin', origin);
   git('push', 'origin', 'main');
   const names = ['package.json', 'LICENSE', 'COPYING', 'NOTICE.md', 'src/index.ts', 'dist/index.js', 'dist/index.d.ts', 'bin/stateman.js'];
