@@ -152,6 +152,8 @@ async function validateValue(ctx: PlanContext, resource: InspectedResource, name
   if (!meta[name] || name.startsWith('x_')) await ctx.validateDomain(resource.model, [[name]]);
   const raw = resource.values[name],
     field = meta[name];
+  // documentSave interprets this direct field marker as relation commands.
+  if (record(raw) && Object.hasOwn(raw, '$commands')) fail('RELATION_VALUE', `${resource.externalId}.${name}: $commands is reserved by the document client`);
   if (isCompanyValues(raw)) {
     const shape = companyValuesIssue(`${resource.externalId}.${name}`, field, raw);
     if (shape) fail(shape.code, shape.message);

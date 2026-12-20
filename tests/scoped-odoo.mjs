@@ -212,7 +212,9 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
     assert.deepEqual((await client.searchRead('product.template', [['id', '=', product]], { fields: ['taxes_id'], context }))[0].taxes_id, []);
     await assert.rejects(plan(desired(exact([taxA])), connection, { ...scope, context: { allowed_company_ids: [companyA] } }), { code: 'EXACT_VISIBILITY' });
     const newTaxDesired = [...desired(exact([ref('stateman_scope.newtax')])), resource('account.tax', 'stateman_scope.newtax', taxValues('Stateman new tax'))];
-    assert.equal((await apply(await plan(newTaxDesired, connection, { ...scope, recovery: journal.receipts }), connection, { journal })).ok, true);
+    const newTaxResult = await apply(await plan(newTaxDesired, connection, { ...scope, recovery: journal.receipts }), connection, { journal });
+    assert.equal(newTaxResult.ok, true);
+    const newTax = newTaxResult.drift.bindings['stateman_scope.newtax'];
 
     await client.write('product.template', [product], { property_account_income_id: accountA }, inCompany(companyA));
     await client.write('product.template', [product], { property_account_income_id: false }, inCompany(companyB));
@@ -246,10 +248,10 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
       ...connection,
       client: new Proxy(client, {
         get(target, key) {
-          if (key === 'write')
-            return async (model, ids, values, opContext) => {
-              if ('property_account_income_id' in values) throw new Error('Synthetic contextual write failure');
-              return target.write(model, ids, values, opContext);
+          if (key === 'call')
+            return async (model, method, args, kwargs) => {
+              if (method === 'web_save' && 'property_account_income_id' in args[1]) throw new Error('Synthetic contextual write failure');
+              return target.call(model, method, args, kwargs);
             };
           const value = Reflect.get(target, key);
           return typeof value === 'function' ? value.bind(target) : value;
@@ -427,7 +429,12 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
     await journal.close();
     journalOpen = false;
     const saved = cli(['plan', cliInput, ...shared, '--out', cliPlan]);
-    assert.ok(saved.operations.some(op => op.type === 'unlink'));
+    const service = saved.operations.filter(op => op.externalId === 'stateman_scope.service');
+    assert.equal(service.length, 1);
+    assert.deepEqual(service[0].values.taxes_id, [
+      [4, taxA, 0],
+      [3, newTax, 0],
+    ]);
     assert.equal(cli(['apply', cliPlan, ...shared]).ok, true);
     assert.equal(cli(['drift', cliInput, ...shared]).converged, true);
     cli(['plan', cliInput, ...shared, '--out', cliPlan]);

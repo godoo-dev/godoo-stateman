@@ -72,8 +72,8 @@ dependencies wait for deferred relation, translation and unlink work too, includ
 through unchanged intermediate resources. Full readiness includes desired managed
 children even when the parent relation is already linked or only parent scalars
 change. Child inverses need parent identity; an explicit full-readiness cycle
-rejects before writes. Parent x2many/child inverse edges are staged as creation
-followed by links. `children`
+rejects before writes. When a child needs a new parent's ID, Stateman
+creates the parent first, saves the independently managed child, then links it. `children`
 scopes adoption to the actual parent; if that parent is new, it never falls back
 to a global name lookup. JSON/list refs resolve recursively. X2many authoring uses
 lists of numeric IDs/lookups/refs, not arbitrary command tuples. Use `exact()`
@@ -252,7 +252,23 @@ all observations/operations against the reviewed plan before writing. Changed
 schema, bindings, lookup results, record values, server version or connection
 require a new reviewed plan. The initial check cannot exclude concurrent writers
 or provide a whole-run transaction. Each mutation also checks current connection
-identity; XML-ID registration rechecks for a concurrent identity collision.
+identity. XML-ID registration rechecks for a concurrent identity collision.
+
+TypeScript plans group a record's base values, added links and requested
+unlinks into one operation. Apply sends those values in a single `web_save`.
+If Odoo rejects a relation command, the entire save rolls back. Earlier
+documents may already have committed. Review the commands in `values` even
+on a create or update. Regenerate saved plans whose operations have changed.
+
+Each managed XML ID identifies its own record. If a child needs a new
+parent's ID, Stateman saves the parent first, then the child, then the
+parent's link to the child. Each save commits separately. XML-ID registration,
+company and language changes, cron toggles and deletion also
+have separate transaction boundaries. A direct field object with a
+`$commands` key is reserved by the client and rejected during planning.
+
+The retained Python reference still plans and applies separate writes until
+`godoo-client` publishes `document_save`.
 
 ```ts
 const result = await apply(reviewed, connection, { journal, stopOnError: true });
@@ -264,11 +280,13 @@ if (!result.ok) {
 
 Results report `committed`, `failed`, `skipped` counts, per-operation results,
 retained receipts and a fresh `drift` plan or `verificationError`. `ok` requires
-no failure/skip and an empty fresh plan. False write/unlink returns are failures.
+no failure/skip and an empty fresh plan. Each save must return a single valid
+record ID matching the target on updates. A false delete result is a failure.
 Safety errors remain original structured errors in API results; no guard override
 is requested. `stopOnError:false` allows independent work but skips failed
 execution dependencies and all activation following failures. An operation marked
-`partial` may have committed an earlier RPC; no rollback is promised.
+`partial` may have committed an earlier RPC. Check recovery and drift before
+retrying.
 
 Managed crons are initially inactive. Existing running managed crons pause before changes, including when the requested
 final state is disabled. Omitted `active` preserves the observed state on success;
@@ -423,7 +441,7 @@ Larger target universes fail before writes. These Odoo 18 checks establish the
 supported standard ORM scope, not completeness for custom model/search overrides.
 The reviewed observations include the audit universe and rules, so changes to
 these also require a fresh plan. Exact removals become enumerated `[3,id,0]`
-unlink operations following additions; reviewing/applying that plan authorizes
+commands following additions in the same save. Applying that plan authorizes
 only those links. They never authorize target archive/delete. Do not combine
 `exact()` and `PlanOptions.unlink` for the same field.
 

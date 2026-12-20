@@ -62,8 +62,8 @@
     "release:check": "node scripts/release.mjs verify"
   },
   "dependencies": {
-    "@godoo-dev/client": "^0.10.0",
-    "@godoo-dev/introspection": "^0.3.1",
+    "@godoo-dev/client": "^0.11.0",
+    "@godoo-dev/introspection": "^0.3.2",
     "debug": "^4.4.3",
     "juice": "^11.1.1",
     "marked": "^18.2.0",

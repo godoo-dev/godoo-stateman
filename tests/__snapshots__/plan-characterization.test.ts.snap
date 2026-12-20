@@ -508,7 +508,7 @@ exports[`plan() output characterization > creates a parent with declared childre
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "b0b680722a36885a4173642dc9ad287e8365dc5d16b96a3be25bae2b9a4814f3",
+    "digest": "e773198a2d121e78d518d84000b651313151e27da2eeaf4bfdee5715c5d15320",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -797,22 +797,6 @@ exports[`plan() output characterization > creates a parent with declared childre
             "__type": "resourceRef",
             "externalId": "c.root",
           },
-        },
-      },
-      {
-        "context": {
-          "active_test": false,
-        },
-        "dependsOn": [
-          "c.child:record",
-          "c.root:record",
-          "c.tag:record",
-        ],
-        "externalId": "c.child",
-        "key": "c.child:link",
-        "model": "document.page",
-        "type": "link",
-        "values": {
           "tag_ids": [
             [
               4,
@@ -1006,7 +990,7 @@ exports[`plan() output characterization > plans company values, exact membership
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "7177fcf06b6d7963b0597924457a16bf14c553e73bb3412f4e5217c118b2626d",
+    "digest": "6411bcfb418b313a2c1b8a5aafd2f3d2a9ff4935a5ed2116d9e5f4087e94fa97",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -1729,6 +1713,18 @@ exports[`plan() output characterization > plans company values, exact membership
         "type": "update",
         "values": {
           "description": "Text",
+          "items": [
+            [
+              4,
+              4,
+              0,
+            ],
+            [
+              3,
+              5,
+              0,
+            ],
+          ],
         },
       },
       {
@@ -1763,39 +1759,10 @@ exports[`plan() output characterization > plans company values, exact membership
             1,
             2,
           ],
-          "lang": false,
-        },
-        "dependsOn": [
-          "c.root:company:property:1",
-          "c.root:update",
-        ],
-        "externalId": "c.root",
-        "id": 6,
-        "key": "c.root:link",
-        "model": "x",
-        "type": "link",
-        "values": {
-          "items": [
-            [
-              4,
-              4,
-              0,
-            ],
-          ],
-        },
-      },
-      {
-        "context": {
-          "active_test": false,
-          "allowed_company_ids": [
-            1,
-            2,
-          ],
           "lang": "es_ES",
         },
         "dependsOn": [
           "c.root:company:property:1",
-          "c.root:link",
           "c.root:update",
         ],
         "externalId": "c.root",
@@ -1818,7 +1785,6 @@ exports[`plan() output characterization > plans company values, exact membership
         },
         "dependsOn": [
           "c.root:company:property:1",
-          "c.root:link",
           "c.root:translation:description:es_ES",
           "c.root:update",
         ],
@@ -1842,7 +1808,6 @@ exports[`plan() output characterization > plans company values, exact membership
         },
         "dependsOn": [
           "c.root:company:property:1",
-          "c.root:link",
           "c.root:translation:description:ca_ES",
           "c.root:translation:description:es_ES",
           "c.root:update",
@@ -1867,43 +1832,9 @@ exports[`plan() output characterization > plans company values, exact membership
         },
         "dependsOn": [
           "c.root:company:property:1",
-          "c.root:link",
           "c.root:translation-defaults",
           "c.root:translation:description:ca_ES",
           "c.root:translation:description:es_ES",
-          "c.root:update",
-        ],
-        "externalId": "c.root",
-        "id": 6,
-        "key": "c.root:unlink:items",
-        "model": "x",
-        "type": "unlink",
-        "values": {
-          "items": [
-            [
-              3,
-              5,
-              0,
-            ],
-          ],
-        },
-      },
-      {
-        "context": {
-          "active_test": false,
-          "allowed_company_ids": [
-            1,
-            2,
-          ],
-          "lang": false,
-        },
-        "dependsOn": [
-          "c.root:company:property:1",
-          "c.root:link",
-          "c.root:translation-defaults",
-          "c.root:translation:description:ca_ES",
-          "c.root:translation:description:es_ES",
-          "c.root:unlink:items",
           "c.root:update",
         ],
         "externalId": "c.new",
@@ -1918,41 +1849,13 @@ exports[`plan() output characterization > plans company values, exact membership
               0,
               [],
             ],
-          ],
-          "name": "New",
-        },
-      },
-      {
-        "context": {
-          "active_test": false,
-          "allowed_company_ids": [
-            1,
-            2,
-          ],
-          "lang": false,
-        },
-        "dependsOn": [
-          "c.new:record",
-          "c.root:company:property:1",
-          "c.root:link",
-          "c.root:translation-defaults",
-          "c.root:translation:description:ca_ES",
-          "c.root:translation:description:es_ES",
-          "c.root:unlink:items",
-          "c.root:update",
-        ],
-        "externalId": "c.new",
-        "key": "c.new:link",
-        "model": "x",
-        "type": "link",
-        "values": {
-          "items": [
             [
               4,
               6,
               0,
             ],
           ],
+          "name": "New",
         },
       },
       {
@@ -1965,14 +1868,11 @@ exports[`plan() output characterization > plans company values, exact membership
           "lang": "es_ES",
         },
         "dependsOn": [
-          "c.new:link",
           "c.new:record",
           "c.root:company:property:1",
-          "c.root:link",
           "c.root:translation-defaults",
           "c.root:translation:description:ca_ES",
           "c.root:translation:description:es_ES",
-          "c.root:unlink:items",
           "c.root:update",
         ],
         "externalId": "c.new",
@@ -1993,15 +1893,12 @@ exports[`plan() output characterization > plans company values, exact membership
           "lang": false,
         },
         "dependsOn": [
-          "c.new:link",
           "c.new:record",
           "c.new:translation:body:es_ES",
           "c.root:company:property:1",
-          "c.root:link",
           "c.root:translation-defaults",
           "c.root:translation:description:ca_ES",
           "c.root:translation:description:es_ES",
-          "c.root:unlink:items",
           "c.root:update",
         ],
         "externalId": "c.new",
@@ -2189,7 +2086,7 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "696db53b8f614626d80a6bae633f6c551258ac42b46e5b9a5edeebd15a9859aa",
+    "digest": "2bf2215c56d4d58a29c833050d61663ae7eaa4e86db26ac66383b4db06913612",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -2836,6 +2733,18 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
         "model": "x",
         "type": "update",
         "values": {
+          "items": [
+            [
+              4,
+              5,
+              0,
+            ],
+            [
+              3,
+              2,
+              0,
+            ],
+          ],
           "name": "New",
           "payload": {
             "a": [
@@ -2855,55 +2764,6 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
           "c.cron:deactivate",
           "c.root:update",
         ],
-        "externalId": "c.root",
-        "id": 3,
-        "key": "c.root:link",
-        "model": "x",
-        "type": "link",
-        "values": {
-          "items": [
-            [
-              4,
-              5,
-              0,
-            ],
-          ],
-        },
-      },
-      {
-        "context": {
-          "active_test": false,
-        },
-        "dependsOn": [
-          "c.cron:deactivate",
-          "c.root:link",
-          "c.root:update",
-        ],
-        "externalId": "c.root",
-        "id": 3,
-        "key": "c.root:unlink:items",
-        "model": "x",
-        "type": "unlink",
-        "values": {
-          "items": [
-            [
-              3,
-              2,
-              0,
-            ],
-          ],
-        },
-      },
-      {
-        "context": {
-          "active_test": false,
-        },
-        "dependsOn": [
-          "c.cron:deactivate",
-          "c.root:link",
-          "c.root:unlink:items",
-          "c.root:update",
-        ],
         "externalId": "c.adopted",
         "id": 5,
         "key": "c.adopted:record",
@@ -2918,8 +2778,6 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
         "dependsOn": [
           "c.adopted:record",
           "c.cron:deactivate",
-          "c.root:link",
-          "c.root:unlink:items",
           "c.root:update",
         ],
         "externalId": "c.adopted",
@@ -2957,8 +2815,6 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
           "c.adopted:update",
           "c.cron:deactivate",
           "c.gone:archive",
-          "c.root:link",
-          "c.root:unlink:items",
           "c.root:update",
         ],
         "externalId": "c.cron",

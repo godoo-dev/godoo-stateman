@@ -1,9 +1,10 @@
+import { documentSave } from '@godoo-dev/client';
 import { plan } from './plan.js';
 import { isResourceRef } from './dsl/types.js';
 import { assertId, copy, digest, equal, fail, identity, resolveRefs, xmlid } from './state-utils.js';
 import type { ApplyOptions, ApplyResult, Mutation, OperationResult, Plan, RecoveryReceipt, Row, StateConnection } from './state-types.js';
 
-/** Apply only the reviewed plan after fresh read-only validation. RPCs are not transactional. */
+/** Apply only the reviewed plan after fresh read-only validation. Each document save commits independently. */
 export async function apply(reviewed: Plan, connection: StateConnection, options: ApplyOptions = {}): Promise<ApplyResult> {
   verifyReviewedPlan(reviewed);
   const original = copy(reviewed);
@@ -133,8 +134,7 @@ class ApplyRun {
     // receipt instead of silently allowing a duplicate on the next run.
     await this.save(receipt);
     attempt.partial = true;
-    const id = (attempt.id = await this.connection.client.create(operation.model, values, operation.context));
-    assertId(id, operation.externalId);
+    const id = (attempt.id = await this.saveDocument(operation, values));
     this.bindings[operation.externalId] = id;
     await this.save({ ...receipt, state: 'record-created', id });
     await this.register(operation, id);
@@ -157,11 +157,19 @@ class ApplyRun {
     // dependencies. Exclude only other pending active=true differences.
     if (operation.type === 'activate') await this.checkActivationReady();
     attempt.partial = true;
-    const accepted =
-      operation.type === 'delete'
-        ? await this.connection.client.unlink(operation.model, [id])
-        : await this.connection.client.write(operation.model, [id], values, operation.context);
-    if (accepted !== true) fail('WRITE_REJECTED', `${operation.key}: Odoo returned a non-success result`);
+    if (operation.type !== 'delete') {
+      await this.saveDocument(operation, values, id);
+      return;
+    }
+    if ((await this.connection.client.unlink(operation.model, [id])) !== true) fail('WRITE_REJECTED', `${operation.key}: Odoo returned a non-success result`);
+  }
+
+  private async saveDocument(operation: Mutation, values: Row, id?: number): Promise<number> {
+    const rows = await documentSave(this.connection.client, operation.model, values, { id, context: operation.context });
+    const saved = Array.isArray(rows) && rows.length === 1 ? rows[0]?.id : undefined;
+    if (id !== undefined && saved !== id) fail('WRITE_REJECTED', `${operation.key}: Odoo returned a non-success result`);
+    assertId(saved, operation.externalId);
+    return saved;
   }
 
   private async checkActivationReady(): Promise<void> {
