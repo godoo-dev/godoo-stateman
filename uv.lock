@@ -317,13 +317,13 @@ wheels = [
 
 [[package]]
 name = "godoo-client"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4a/7c/3d19de0deddf06eb20b18977c302f4487f6432edb83696c57e42217a7182/godoo_client-0.4.0-py3-none-any.whl", hash = "sha256:89c896584255bdac7d5722bc47d79a922c84cea51b258e1e8fc143ef366bae35", size = 60730, upload-time = "2026-10-30T23:20:59.45Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/d0/9bd11c749ad49bca7fd9e363977eca36fdcba782bf9ccceda6d8553bf259/godoo_client-0.5.0-py3-none-any.whl", hash = "sha256:6fdb9789b2fb662d62ff47ad7c347617b46cddb32328629c73c2f97a97edccc2", size = 64562, upload-time = "2026-12-20T20:22:04.224Z" },
 ]
 
 [[package]]
@@ -368,7 +368,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "godoo-client", specifier = ">=0.2.0" },
+    { name = "godoo-client", specifier = ">=0.5.0" },
     { name = "godoo-introspection", specifier = ">=0.2.0" },
     { name = "networkx", specifier = ">=3.6.1" },
     { name = "platformdirs", specifier = ">=4.9.6" },

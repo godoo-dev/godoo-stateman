@@ -267,8 +267,9 @@ company and language changes, cron toggles and deletion also
 have separate transaction boundaries. A direct field object with a
 `$commands` key is reserved by the client and rejected during planning.
 
-The retained Python reference still plans and applies separate writes until
-`godoo-client` publishes `document_save`.
+The [Python reference](python-reference.md) uses `OdooClient.document_save()`
+for creates, updates and archives. Its many-to-many commands replace the
+entire set of links.
 
 ```ts
 const result = await apply(reviewed, connection, { journal, stopOnError: true });

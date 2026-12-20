@@ -3,10 +3,10 @@
 ``execute_plan`` walks a pre-built ``list[PlanStep]`` in execution order and
 dispatches each step to the appropriate Odoo jsonrpc call:
 
-- CREATE  → ``serialize_fields`` + ``client.create`` + register-id + ``write_xmlid``
-- UPDATE  → serialize the diff fields + ``client.write``
+- CREATE  → ``serialize_fields`` + ``client.document_save`` + register-id + ``write_xmlid``
+- UPDATE  → serialize the diff fields + ``client.document_save``
 - DELETE  → ``client.unlink``
-- ARCHIVE → archivability preflight (SAFE-02) + ``client.write(active=False)``
+- ARCHIVE → archivability preflight (SAFE-02) + ``client.document_save`` with active=False
 - NoOp / Reject → no RPC
 
 Execution order (Task 1)
@@ -32,7 +32,7 @@ collapse both into exit 1 and lose the partial-progress report.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import networkx as nx
 
@@ -88,7 +88,7 @@ class ExecResult:
     Populated and RETURNED by :func:`execute_plan`; never raised. ``error`` is
     ``None`` on a fully-successful run. When ``error`` is set, every step ordered
     after the failure is in ``skipped`` and ``committed`` holds the steps that did
-    land (the recovery surface — no rollback exists over jsonrpc).
+    land. Earlier saves remain committed if Odoo rejects a later document.
     """
 
     committed: list[CommittedStep] = field(default_factory=list)
@@ -132,6 +132,26 @@ def _format_step_line(position: int, total: int, step: PlanStep, status: str) ->
     return f"[{position}/{total}] {symbol} {step.model} {step.slug} … {status}"
 
 
+async def _save_document(client: OdooClient, step: PlanStep, values: dict[str, Any]) -> int:
+    """Save fields and relation commands together, then verify the returned identity.
+
+    See atlas:base/web-document-read-save.
+    """
+    creating = step.action == PlanAction.CREATE
+    if not creating and step.res_id is None:
+        raise ValueError(f"{step.slug}: missing record ID")
+    # The client interprets a direct $commands key as operations, even for JSON fields.
+    for name, value in values.items():
+        if isinstance(value, dict) and "$commands" in value:
+            raise ValueError(f"{step.slug}.{name}: $commands is reserved by the document client")
+
+    rows = await client.document_save(step.model, values, {}, record_id=None if creating else step.res_id)
+    saved_id = rows[0].get("id") if len(rows) == 1 else None
+    if type(saved_id) is not int or saved_id <= 0 or (not creating and saved_id != step.res_id):
+        raise ValueError(f"{step.slug}: document save returned an invalid record ID")
+    return saved_id
+
+
 async def _apply_step(
     client: OdooClient,
     step: PlanStep,
@@ -151,7 +171,7 @@ async def _apply_step(
 
     if step.action == PlanAction.CREATE:
         payload = serialize_fields(snapshot.models[step.model], step.desired_fields or {}, gls)
-        new_id = await client.create(step.model, payload)
+        new_id = await _save_document(client, step, payload)
         # REL-05: register the new id BEFORE the next step runs so a later m2m
         # referencing this slug resolves to the freshly-created int.
         gls[step.slug] = new_id
@@ -162,9 +182,7 @@ async def _apply_step(
     if step.action == PlanAction.UPDATE:
         fields = {fd.field_name: fd.new_value for fd in step.field_diff}
         payload = serialize_fields(snapshot.models[step.model], fields, gls)
-        assert step.res_id is not None  # UPDATE always carries the live res_id
-        await client.write(step.model, [step.res_id], payload)
-        return step.res_id
+        return await _save_document(client, step, payload)
 
     if step.action == PlanAction.DELETE:
         assert step.res_id is not None
@@ -176,9 +194,7 @@ async def _apply_step(
         model_schema = await registry.get(step.model)
         if not model_schema.archivable:
             raise ArchiveNotSupportedError(model=step.model, slug=step.slug)
-        assert step.res_id is not None
-        await client.write(step.model, [step.res_id], {"active": False})
-        return step.res_id
+        return await _save_document(client, step, {"active": False})
 
     # Defensive: PlanAction is a closed enum, every member handled above.
     raise AssertionError(f"unhandled action {step.action!r}")  # pragma: no cover
