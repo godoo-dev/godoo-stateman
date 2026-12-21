@@ -20,9 +20,13 @@ const records = await plan(desired, connection, { requiredAddons: ['project'] })
 ```
 
 The adapter uses the published client 0.8.0 lifecycle API, adopted by the Stateman
-0.2.0 candidate, including its verified postconditions and catalog revision. Odoo
-installs dependencies and may update its registry, catalog and dependent addons
-during an upgrade. Preview is limited to visible
+0.2.0 candidate, including its verified postconditions and catalog revision.
+
+<!-- atlas: base/modules-install-lifecycle -->
+
+Installing an addon can install its dependencies and rebuild the Odoo registry.
+
+An upgrade may update the registry, catalog and dependent addons. Preview is limited to visible
 registered addon facts; it does not prove filesystem/external prerequisites or
 enumerate every internal upgrade effect.
 

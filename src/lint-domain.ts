@@ -2,6 +2,7 @@ import { parsePython, PySyntaxError, walkPython } from './lint-python.js';
 import type { PyNode } from './lint-python.js';
 import type { LintDiagnostic, SchemaSnapshot } from './lint-types.js';
 
+// atlas: base/domains-comparison-operators
 const operators = new Set([
   '=',
   '!=',
@@ -85,7 +86,9 @@ function element(node: PyNode, path: string): Element {
   return { kind: 'invalid', path };
 }
 
-/** Normalizes implicit '&' between top-level expressions, then checks Polish prefix arity. */
+/** Checks prefix operator arity and the implicit AND between expressions.
+ * @see atlas:base/domains-logical-prefix
+ */
 function checkArity(elements: Element[], emit: Emit, prefix: string): void {
   const consume = (index: number): number => {
     if (index >= elements.length) return -1;
@@ -169,6 +172,7 @@ function checkTerm([pathNode, operatorNode, valueNode]: PyNode[], path: string, 
 /** Resolve a dotted path; returns the relation model of the last field, if known. */
 function resolvePath(fieldPath: string, model: string | undefined, source: DomainSource, emit: Emit, path: string): string | undefined {
   if (!model || !source.schema) return undefined;
+  // atlas: base/domains-relational-traversal
   const parts = fieldPath.split('.');
   let current = model;
   for (const [index, name] of parts.entries()) {

@@ -165,6 +165,7 @@ class ApplyRun {
   }
 
   private async saveDocument(operation: Mutation, values: Row, id?: number): Promise<number> {
+    // atlas: base/web-document-read-save
     const rows = await documentSave(this.connection.client, operation.model, values, { id, context: operation.context });
     const saved = Array.isArray(rows) && rows.length === 1 ? rows[0]?.id : undefined;
     if (id !== undefined && saved !== id) fail('WRITE_REJECTED', `${operation.key}: Odoo returned a non-success result`);

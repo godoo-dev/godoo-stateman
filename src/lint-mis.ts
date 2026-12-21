@@ -7,6 +7,7 @@ import type { LintDiagnostic } from './lint-types.js';
  * MIS Builder accounting terms (bal/crd/deb/pbal/nbal/fld, optional mode and
  * `_suffix`, optional `.field`) followed by up to two bracket groups. They are
  * opaque to the outer expression; their bracket contents are linted separately.
+ * @see atlas:oca/mis-builder-dev-expression-syntax
  */
 const accountingHead = /(?:bal|crd|deb|pbal|nbal|fld)[piseu]?(?:_[A-Za-z0-9]+)?(?:\.[A-Za-z_][A-Za-z0-9_]*)?/y;
 

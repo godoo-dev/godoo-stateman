@@ -48,6 +48,7 @@ export interface AccountingExpression {
 }
 /** AEP domains use tuple-compatible literals; ref/user/time locals require raw strings. */
 export function aep(value: AccountingExpression): string {
+  // atlas: oca/mis-builder-dev-expression-syntax
   const field = { balance: 'bal', debit: 'deb', credit: 'crd', positiveBalance: 'pbal', negativeBalance: 'nbal' }[value.field];
   const mode = { variation: 'p', initial: 'i', ending: 'e', unallocated: 'u' }[value.mode];
   if (!field || !mode || !Array.isArray(value.accounts)) fail('MIS_AEP_INVALID', 'Unsupported AEP field/mode/accounts');
@@ -182,6 +183,7 @@ export function template(id: string, values: TemplateValues, options?: ResourceO
       expandAccounts,
       ...base
     } = k.values;
+    // atlas: oca/mis-builder-dev-kpi-name-valid-identifier
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(base.name)) fail('MIS_NAME_INVALID', `Invalid KPI variable ${base.name}`);
     if (!Number.isSafeInteger(base.sequence)) fail('MIS_SEQUENCE_INVALID', `${k.key}: sequence must be an integer`);
     const kpiId = `${id}.kpi.${k.key}`;
@@ -203,6 +205,8 @@ export function template(id: string, values: TemplateValues, options?: ResourceO
         ...base,
         description: label,
         multi: !!expressions,
+        // Supply both values because RPC writes bypass the form defaults.
+        // atlas: oca/mis-builder-dev-type-defaults-compare-accumulation
         accumulation_method: accumulation,
         compare_method: compare,
         ...(st !== undefined ? { style_id: st } : {}),
@@ -371,6 +375,7 @@ export function instance(id: string, values: InstanceValues, options?: ResourceO
             : fail('MIS_PERIOD_SOURCE', `${p.key}: unsupported source`);
     return resource('mis.report.instance.period', periodId, { ...base, ...extra }, p.options);
   });
+  // atlas: oca/mis-builder-key-models
   return resource(
     'mis.report.instance',
     id,

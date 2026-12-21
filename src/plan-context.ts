@@ -293,6 +293,8 @@ function parseAuthorizedCompanies(users: Row[]): number[] {
  * allowed_company_ids context. Caller-supplied company order is preserved (the
  * first entry is the current company); the default is the full authorized set,
  * which exact() requires. companyValues() keeps its own single-company default.
+ * @see atlas:base/multi-company-allowed-company-ids
+ * @see atlas:base/multi-company-field-shape-gotcha
  */
 export async function readAuthorizedCompanyContext(
   connection: StateConnection,

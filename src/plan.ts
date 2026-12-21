@@ -26,6 +26,7 @@ export async function plan(input: StateInput, connection: StateConnection, optio
   complete.resources.sort((a, b) => a.externalId.localeCompare(b.externalId));
   const { contentRoot: _root, readFile: _reader, ...serializable } = options;
   const stored: StoredPlanOptions = copy(serializable);
+  // atlas: base/search-active-domain-override
   const context: Row = { ...stored.context, active_test: false };
   const diagnostics = [
     'Read access does not establish write permission. RPC writes retain client safety guards.',
@@ -384,6 +385,8 @@ async function companyScopes(ctx: PlanContext, resource: InspectedResource, valu
 }
 async function readCompanyChunk(ctx: PlanContext, batch: CompanyBatch, chunk: InspectedResource[], effective: Map<string, Map<number, Row>>): Promise<void> {
   const ids = chunk.map(r => ctx.bindings[r.externalId]).sort((a, b) => a - b);
+  // The read can return a fallback even without a per-company override.
+  // atlas: modules/accounting-account-code-company-context
   const rows = await ctx.search(batch.model, [['id', 'in', ids]], batch.names, undefined, batch.context);
   const byId = new Map(rows.map(row => [row.id, row]));
   if (rows.length !== byId.size || rows.some(row => !ids.includes(row.id as number))) fail('INVALID_READ', `Invalid company batch for ${batch.model}`);
@@ -455,8 +458,9 @@ async function auditExactField(
     if (visible.length !== current.length) fail('EXACT_VISIBILITY', `${id}.${name}: existing relation targets are inaccessible`);
     current = visible.filter(inCompanyScope).map(row => row.id as number);
   }
-  // Numeric-ID membership searches use Odoo 18's raw M2M EXISTS and do
-  // not apply the relation field's read domain. Discover hidden links
+  // atlas: base/field-types-many2many-filtered-membership
+  // On Odoo 18 a numeric-ID search checks the relation table and can
+  // find links omitted by the field read. Look for those links
   // only among independently visible, authorized targets. Bound the
   // audit universe; split matching batches instead of one RPC per target.
   const universe = await ctx.search(field.relation!, [], companyField ? ['company_id'] : [], 10001);
@@ -483,6 +487,7 @@ async function readTranslations(ctx: PlanContext, resources: InspectedResource[]
       const baseLang = ctx.context.lang === false ? 'en_US' : ctx.context.lang;
       if (entry.lang === baseLang && !fieldEqual(defaultValue, entry.value, field))
         fail('TRANSLATION_CONFLICT', `${id}.${entry.field}: base context and translation ${entry.lang} request different values`);
+      // atlas: base/translations-context-lang-read-write
       if (ctx.bindings[id])
         translationReads.push({
           key: translationKey(id, entry.field, entry.lang),
