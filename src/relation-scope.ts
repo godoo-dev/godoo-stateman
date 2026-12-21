@@ -6,6 +6,7 @@ export type ObservedSearch = (model: string, domain: unknown[], fields: string[]
 /** Conservative read-only audit: arbitrary record rules cannot prove exact membership.
  * Odoo 18 Many2many.read applies target rules and field domains. The caller
  * audits numeric-ID membership independently of the filtered field read.
+ * @see atlas:base/field-types-many2many-filtered-membership
  */
 export async function validateExactScope(
   field: FieldMetadata,

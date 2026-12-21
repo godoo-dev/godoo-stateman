@@ -135,9 +135,12 @@ earlier planner revisions: fresh schema observations now include `selection`.
 symbolic references until their earlier create commits. Operations never use an
 unspecified record target or model-wide deletion placeholder.
 
+<!-- atlas: base/search-active-domain-override -->
+
 `PlanOptions` supports `select`, `requiredAddons`, `odooMajorVersions`, `context`,
 `recovery`, `owned`, `removals`, `unlink` and content-loading options. Read context
-sets `active_test:false`; language/company context remains part of the plan.
+sets `active_test:false` to include archived records by default. Language and
+company context remain part of the plan.
 `readFile` and `contentRoot` affect initial rendering and are excluded from stored
 options because the rendered input is already captured.
 
@@ -198,9 +201,9 @@ No module refresh/install/upgrade or action execution occurs in this core.
 When a contextual translation differs, the reviewed plan includes its update and
 one final `translation-defaults` update containing the authored default values of
 only the fields with translation writes. This final operation uses the caller's
-base context (for example `{ lang: false }`). Odoo 18 also overwrites its fallback
-value during contextual writes when `en_US` is inactive; the final default write
-preserves that value without activating a language. Text and HTML defaults keep
+base context (for example `{ lang: false }`). When `en_US` is inactive, writing
+another language in Odoo 18 can replace the fallback. The last write restores
+the authored default without activating a language. Text and HTML defaults keep
 their original authoring bytes.
 
 Dependent resources and cron activation wait for this visible operation. A failed
@@ -209,9 +212,9 @@ restore the base through an ordinary scalar update. Already-converged plans stay
 empty. There is no hidden post-apply repair or extra language/ACL discovery.
 
 Choose the base context explicitly when managing translations. With `lang: false`,
-Odoo uses its `en_US` fallback. With an explicit language string, defaults belong
-to that language. A translation targeting that same language must agree with its
-default (using the field's storage comparison), or planning fails with
+Stateman treats `en_US` as the base language. With an explicit language string,
+defaults belong to that language. A translation targeting that language must
+agree with its default (using the field's storage comparison), or planning fails with
 `TRANSLATION_CONFLICT`. If `lang` is omitted, the connection's effective language
 remains caller-owned; Stateman does not discover it. Every translated field must
 have an authored string default, including manually supplied inspections.
@@ -253,6 +256,8 @@ schema, bindings, lookup results, record values, server version or connection
 require a new reviewed plan. The initial check cannot exclude concurrent writers
 or provide a whole-run transaction. Each mutation also checks current connection
 identity. XML-ID registration rechecks for a concurrent identity collision.
+
+<!-- atlas: base/web-document-read-save -->
 
 TypeScript plans group a record's base values, added links and requested
 unlinks into one operation. Apply sends those values in a single `web_save`.
@@ -336,8 +341,12 @@ IDs above are illustrative; enumerate the actual reviewed environment IDs.
 Archive/delete requires exact equality with `owned` and the current XML-ID/model/
 record binding. Other visible XML-ID aliases protect the record even if an allowlist
 claims it. Archive requires a boolean `active` field. A removal cannot target a
-desired selected resource. Unlink removes only enumerated M2M links and never the
-target record. O2M unlink is refused because inverse cascade behavior can delete.
+desired selected resource.
+
+<!-- atlas: base/relations-rpc-commands -->
+
+Unlink removes only enumerated M2M links and keeps the target record.
+Stateman refuses O2M unlink because a cascading inverse can delete the child.
 Desired links cannot simultaneously be unlinked. Broad model orphan policies fail;
 legacy `removeUnmanaged` emits an ignored diagnostic and authorizes nothing.
 Alias visibility is limited by permissions/record rules; no global ownership proof
@@ -434,14 +443,18 @@ when their group might not apply to this user. This is intentionally conservativ
 The planner audits at most 10,000 visible target records and uses numeric-ID M2M
 membership searches to discover links hidden by relation-field read filtering.
 If these searches discover links hidden by a field domain, planning refuses with
-the concrete target IDs: Odoo 18 also filters the old membership used by its unlink
-implementation, so command3 cannot safely reconcile those links. Ordinary visible
-product sale-tax sets are supported; domain-hidden links need explicit operator
-investigation outside this contract.
+the concrete target IDs. Odoo 18 can omit hidden links from the cached set
+it uses to compute removals, so an unlink command may leave them in place.
+Stateman supports visible product sale-tax sets. Operators must investigate
+links hidden by a domain separately.
 Larger target universes fail before writes. These Odoo 18 checks establish the
 supported standard ORM scope, not completeness for custom model/search overrides.
 The reviewed observations include the audit universe and rules, so changes to
-these also require a fresh plan. Exact removals become enumerated `[3,id,0]`
+these also require a fresh plan.
+
+<!-- atlas: base/relations-rpc-commands -->
+
+Exact removals become enumerated `[3,id,0]`
 commands following additions in the same save. Applying that plan authorizes
 only those links. They never authorize target archive/delete. Do not combine
 `exact()` and `PlanOptions.unlink` for the same field.
@@ -487,6 +500,9 @@ read-only orphan detection. See the [Owl app guide](owl-apps.md).
 
 ### Field-value validation
 
+<!-- atlas: base/introspect-fields-get -->
+<!-- atlas: base/field-types-taxonomy -->
+
 Planning rejects values that cannot be written as authored before any write:
 `READONLY_FIELD` for non-stored fields that `fields_get` reports as readonly
 (`readonly: true` and `store !== true`; stored UI-readonly fields with `store: true`
@@ -509,6 +525,9 @@ against a schema snapshot.
 readAuthorizedCompanyContext(connection, { companies?: number[], baseContext?: Row })
   : Promise<{ authorizedCompanies: number[]; context: Row }>
 ```
+
+<!-- atlas: base/multi-company-allowed-company-ids -->
+<!-- atlas: base/multi-company-field-shape-gotcha -->
 
 Reads the authenticated user's `company_ids` and returns `baseContext` with
 `allowed_company_ids`. The default is the full authorized set, which `exact()`
@@ -547,6 +566,9 @@ parseSchemaSnapshot(json): SchemaSnapshot
 lintSafeEval(inspection, { python?, odooMajor?: 18 | 19, timeoutMs?, maxInputBytes?, maxOutputBytes? }): Promise<LintDiagnostic[]>
 ```
 
+<!-- atlas: base/safe-eval-bytecode -->
+<!-- atlas: base/safe-eval-dunder-names -->
+
 `lintSafeEval` is the only asynchronous, non-pure lint function and is opt-in
 (`stateman lint --python <executable> [--odoo-major 18|19]`). It collects
 `ir.actions.server.code` and `ir.model.fields.compute` strings (both `exec` mode)
@@ -569,6 +591,9 @@ lint functions are pure: no evaluation, network or filesystem access. A `SchemaS
 `godoo-schema-snapshot`, version 1) holds `odooMajor`, optional `requiredAddons`,
 an optional caller-supplied `capturedAt` (capture never reads the clock) and the
 `fields_get` metadata a plan observed.
+
+<!-- atlas: base/domains-logical-prefix -->
+<!-- atlas: base/domains-relational-traversal -->
 
 - **Domains** in `ir.rule.domain_force` and the `domain` of window actions, filters
   and MIS queries are parsed as Python literals or JSON lists. Implicit `&` between

@@ -175,6 +175,7 @@ function diffRelation(
   let current = sortedIds(state.actual.get(id)![name]);
   if (isExact(raw)) {
     if (ctx.bindings[id] && !Array.isArray(state.actual.get(id)![name])) fail('EXACT_VISIBILITY', `${id}.${name}: incomplete relation read`);
+    // atlas: base/relations-rpc-commands
     // Explicit empty initial membership suppresses server defaults on a
     // new record. Append desired links after the clear in the same save.
     // This is never emitted for an existing record or an ordinary list.
@@ -211,6 +212,7 @@ function recordOperations(ctx: PlanContext, state: PlanState, resource: Inspecte
   operations.push(update);
 }
 
+// atlas: base/translations-context-lang-read-write
 // Contextual writes may mirror into Odoo's inactive en_US fallback. Restore
 // only affected defaults as explicit reviewed work, after all translations.
 function translationOperations(ctx: PlanContext, state: PlanState, resource: InspectedResource, links: Mutation[]): void {
@@ -232,6 +234,7 @@ async function explicitUnlinks(ctx: PlanContext, state: PlanState, operations: M
     if (!resource || !ctx.selected.has(request.externalId) || !ctx.bindings[request.externalId])
       fail('UNLINK_TARGET', `Unlink needs an existing selected resource ${request.externalId}`);
     const field = ctx.schema[resource.model][request.field];
+    // atlas: base/relations-rpc-commands
     if (!field || field.type !== 'many2many')
       fail('UNLINK_UNSAFE', 'Explicit relation unlink supports M2M only; O2M unlink can delete via cascade and is refused');
     request.ids.forEach(id => assertId(id, 'Unlink target'));

@@ -24,6 +24,8 @@ file. Local schema caching is disposable and must not become the identity source
 Capture `store`, relation target, writability and Odoo/schema versions: non-stored
 computed fields without inverses cannot become write targets.
 
+<!-- atlas: base/relations-rpc-commands -->
+
 The resource graph spans managed resources, inline children and read-only data
 references. Detect cycles before mutation. Global resource-address → remote-ID
 resolution must learn each created record before resolving later relations; m2m

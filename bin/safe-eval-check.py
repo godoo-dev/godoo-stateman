@@ -5,6 +5,8 @@ Reads ``{"items": [{"externalId", "field", "mode", "source"}], "odooMajor": 18|1
 as JSON on stdin and writes ``{"pythonVersion", "diagnostics"}`` as JSON on stdout.
 Snippets are only compiled and disassembled: they are never executed, evaluated
 or imported. Uses the standard library only.
+
+See atlas:base/safe-eval-bytecode and atlas:base/safe-eval-dunder-names.
 """
 import dis
 import json

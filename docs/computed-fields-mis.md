@@ -51,6 +51,8 @@ field. Python stays plain source data during planning; explicit runtime reads
 qualify its safe_eval behavior. ORM `depends` paths and Stateman `dependsOn` XML
 IDs have different purposes. Arbitrary Python dependencies cannot be inferred.
 
+<!-- atlas: oca/mis-builder-key-models -->
+
 MIS Builder is an explicit installed prerequisite. Templates own stable named
 query/KPI/subreport/sub-KPI children; instances own periods and sum terms. Adoption
 is explicit through `_ref`, scoped to the parent. Scalar KPI expressions are
@@ -145,6 +147,8 @@ also requires `rangeType` pointing to an existing `date.range.type`.
 Sum term IDs are `<instance-id>.period.<key>.term.<term-key>`. Retained sum terms
 must be explicitly adopted through each term's `_ref` (and optional `options`) or
 removed with ordinary reviewed ownership; they are never silently discarded.
+
+<!-- atlas: oca/mis-builder-dev-expression-syntax -->
 
 ```ts
 const ledger = mis.aep({ field: 'balance', mode: 'variation',

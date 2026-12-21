@@ -3,6 +3,8 @@
 The write-side twin of ``dsl/normalize.py``'s ``_normalize_value``: a pure,
 no-I/O transform that switches on the field ``ttype`` from the schema snapshot.
 
+See atlas:base/relations-rpc-commands.
+
 Only the many2many case is non-trivial — it emits the Odoo ``(6, 0, [ids])``
 SET command, which replaces the relation's entire set in one idempotent write
 (REL-06). Slug references in an m2m value are resolved to ints through

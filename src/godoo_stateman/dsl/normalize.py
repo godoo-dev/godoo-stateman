@@ -5,6 +5,8 @@ VersionedSnapshot field metadata. This stage is called after eval_config() and
 before build_graph(), ensuring the diff stage (Phase 3) compares bit-identical
 canonical values rather than raw DSL-authored values.
 
+See atlas:base/field-types-many2one-asymmetry and atlas:base/relations-rpc-commands.
+
 Key rules (schema-driven via VersionedFieldSchema.ttype):
 - many2many / one2many: False/None → []; non-empty list/tuple → sorted(list(value))
 - many2one: False/None → None; (id, name) tuple/list → int(id)

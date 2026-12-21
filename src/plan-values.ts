@@ -7,8 +7,10 @@ export const multiple = (field: FieldMetadata): boolean => ['one2many', 'many2ma
 export const sortedIds = (value: unknown): number[] => (Array.isArray(value) ? [...new Set(value as number[])].sort((a, b) => a - b) : []);
 
 export function normalized(value: unknown, field: FieldMetadata): unknown {
+  // atlas: base/field-types-many2one-asymmetry
   if (field.type === 'many2one') return Array.isArray(value) ? value[0] : value === null ? false : value;
   if (field.type === 'reference' && value === null) return false;
+  // atlas: base/relations-rpc-commands
   if (multiple(field)) return sortedIds(value);
   return value;
 }
