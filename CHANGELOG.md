@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.1
+
+- Update `@godoo-dev/introspection` to `^0.4.0`.
+- Link planning and validation rules to the Atlas entries that document the
+  underlying Odoo behavior.
+
 ## 0.4.0
 
 - TypeScript apply saves each record with its ready relation commands in one
