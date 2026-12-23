@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `equivalentHtml` and planning accept both forms in which Odoo 18 stores empty
+  `div` and `p` elements (`<div></div>` and `<div/>`), and an unfinished final
+  paragraph completed as `<p style="..."></p>`. These no longer cause the same
+  update in every plan.
+- Correct the guide: the stored HTML form depends on the field, and Odoo does not
+  keep every value written to a stored readonly field.
+
 ## 0.4.1
 
 - Update `@godoo-dev/introspection` to `^0.4.0`.

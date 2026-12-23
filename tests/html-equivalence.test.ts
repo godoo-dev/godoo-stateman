@@ -9,6 +9,11 @@ describe('bounded HTML storage comparison', () => {
     ['<t t-set="partner" t-value="object.partner_id"></t>\n<br>', '<t t-set="partner" t-value="object.partner_id"/>\n<br/>'],
     ['<p>End</p><p style="margin:0px 0 16px 0', '<p>End</p><p style="margin:0px 0 16px 0"/>'],
     ['<p>End</p><p style="ma', '<p>End</p><p style="ma"/>'],
+    ['<p>End</p><p style="margin:0px', '<p>End</p><p style="margin:0px"></p>'],
+    ['<p>End</p><p style="margin:0px"/>', '<p>End</p><p style="margin:0px"></p>'],
+    ['<div></div>', '<div/>'],
+    ['<p>A</p><p></p>', '<p>A</p><p/>'],
+    ['<div class="a"><p style="margin:0px"></p>B</div>', '<div class="a"><p style="margin:0px"/>B</div>'],
     ['<a t-att-href="\'/?q=%s\' % object.name" title="x > y"><br></a>', '<a t-att-href="\'/?q=%s\' % object.name" title="x > y"><br/></a>'],
   ])('accepts only storage syntax changes: %s', (before, after) => {
     expect(equivalentHtml(before, after)).toBe(true);
@@ -28,8 +33,16 @@ describe('bounded HTML storage comparison', () => {
     ['<img alt="A" src="/a">', '<img src="/a" alt="A"/>'],
     ['<p>Hola<br></p>', '<p>Hello<br/></p>'],
     ['<p>A<p>B</p>', '<p>A</p><p>B</p>'],
-    ['<div></div>', '<div/>'],
+    ['<div> </div>', '<div/>'],
+    ['<div></div>', '<p/>'],
+    ['<div class="a"></div>', '<div class="b"/>'],
+    ['<p>A</p><p></p>', '<p>A</p>'],
+    ['<div><p></p></div>', '<div/><p/>'],
+    ['<div></div>A', '<div/>B'],
+    ['<span></span>', '<span/>'],
+    ['<p>A <t t-out="object.name"/></p>', '<p>A </p>'],
     ['<p style="ma', '<p style="margin:0px"/>'],
+    ['<p style="ma', '<p style="ma"></p><p></p>'],
     ['<p style="ma\n', '<p style="ma"/>'],
     ['<p style="ma', '<p style="ma">Missing text</p>'],
     ['<p t-out="object.na', '<p t-out="object.na"/>'],
@@ -118,6 +131,18 @@ describe('HTML reconciliation through planning and apply', () => {
     expect(again.ok).toBe(true);
     expect(again.committed).toBe(0);
     expect(client.writes).toHaveLength(1);
+  });
+
+  it.each([
+    ['mail.template', 'body_html', '<p>A<br/></p><div/><p style="margin:0px"/>'],
+    ['res.partner', 'comment', '<p>A<br></p><div></div><p style="margin:0px"></p>'],
+  ])('plans no update for the stored form of %s.%s', async (model, field, stored) => {
+    const client = new FakeClient();
+    client.schema[model] = { [field]: { type: 'html' } };
+    client.seed(model, { [field]: stored }, 'test.html');
+    const planned = async (value: string) => (await plan([resource(model, 'test.html', { [field]: value })], client.connection())).operations;
+    expect(await planned('<p>A<br></p><div></div><p style="margin:0px')).toEqual([]);
+    expect(await planned('<p>A<br></p><div>B</div><p style="margin:0px')).toHaveLength(1);
   });
 
   it.each([false, 'en_GB'])('keeps exact observed HTML in stale-plan validation (lang %s)', async language => {

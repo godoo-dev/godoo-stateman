@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 
 const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+// Elements Odoo 18 stores as `<div/>` in some HTML fields and as `<div></div>` in
+// others when they are empty. Kept to the forms observed on a server.
+const emptyElements = new Set(['t', 'div', 'p']);
 const rawElements = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext']);
 const attributes = /^(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*\s*$/;
 
@@ -43,10 +46,11 @@ function scanComment(scan: Scan): Step {
 }
 // Observed Odoo 18 EOF completion: only an empty final p with one
 // double-quoted literal style. No expressions, URLs or other truncation.
+// Shares the key of both completed forms, `<p style="..."/>` and `<p style="..."></p>`.
 function scanTail(scan: Scan): Step | undefined {
   const tail = scan.source.slice(scan.offset).match(/^<p style="([A-Za-z0-9 .:;#%_+-]*)$/);
   if (!tail || tail[0].length !== scan.source.length - scan.offset || !scan.balanced || scan.stack.length !== 0) return undefined;
-  scan.result.push(`<p style="${tail[1]}"/>`);
+  scan.result.push(`<p style="${tail[1]}"></p>`);
   return 'done';
 }
 function scanTag(scan: Scan): Step {
@@ -86,14 +90,18 @@ function tagEnd(source: string, start: number): number | undefined {
 }
 function openingTag(raw: string, name: string, selfClosing: boolean): string {
   if (selfClosing && voidElements.has(name)) return raw.slice(0, -2) + '>';
-  if (selfClosing && name === 't') return raw.slice(0, -2) + '></t>';
+  if (selfClosing && emptyElements.has(name)) return `${raw.slice(0, -2)}></${name}>`;
   return raw;
 }
 
 /**
- * Compare HTML using bounded Odoo 18 storage serialization rules. Text,
- * whitespace, entities and attributes stay exact; unsupported syntax falls
- * back to exact equality. This neither renders nor sanitizes either input.
+ * Compare HTML using bounded Odoo 18 storage serialization rules. The field
+ * definition selects one of two stored forms, such as `<br/>` and `<div/>` or
+ * `<br>` and `<div></div>`; both match the authored value. Text, whitespace,
+ * entities and attributes stay exact, and an element that Odoo removed is a
+ * difference. Unsupported syntax falls back to exact equality. This neither
+ * renders nor sanitizes either input.
+ * @see atlas:base/html-field-serialization
  */
 export function equivalentHtml(a: string, b: string): boolean {
   if (a === b) return true;

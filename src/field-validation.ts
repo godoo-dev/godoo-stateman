@@ -46,8 +46,10 @@ export function fieldValueIssue(model: string, name: string, field: FieldMetadat
     const shape = companyValuesIssue(label, field, raw);
     if (shape) return shape;
   }
-  // Odoo reports UI-readonly stored fields (e.g. account.tax.company_id) as readonly=true,
-  // store=true even though ORM create/write accepts them; reject non-stored readonly fields.
+  // atlas: base/readonly-stored-field-write
+  // readonly=true, store=true does not tell whether Odoo keeps a written value: it saves
+  // account.tax.company_id but ignores create_date (which plan() refuses as a system field).
+  // Allow stored fields here; reject non-stored readonly fields.
   if (field.readonly === true && field.store !== true && !nativeReadonlyWrite(model, name, raw))
     return { code: 'READONLY_FIELD', message: `${label} is readonly in the observed schema; writes are rejected` };
   if (isExact(raw)) {

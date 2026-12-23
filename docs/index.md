@@ -114,11 +114,14 @@ Bare numeric IDs cannot identify a Reference target. The separate Odoo
 Reference fields cannot use `translated()`; contextual Reference translation
 entries are rejected before writes.
 
+<!-- atlas: base/menus-full-list-context -->
+
 When administratively managing Odoo 18 menus that may be hidden from navigation,
 including an empty leaf menu after clearing its action, explicitly pass
 `context: { 'ir.ui.menu.full_list': true, lang: false }` in plan/drift options.
 Odoo otherwise filters such menus from searches, which can prevent fresh
-verification after a successful write. This context skips menu-tree visibility
+verification after a successful write. The same filter hides menus restricted to
+a group the connection user lacks. This context skips menu-tree visibility
 filtering; normal model access rights and record rules still apply. Stateman does
 not enable it automatically.
 
@@ -221,16 +224,30 @@ have an authored string default, including manually supplied inspections.
 
 ## HTML storage convergence
 
+<!-- atlas: base/html-field-serialization -->
+
 For fields reported as `html`, planning uses `equivalentHtml(a, b)` for both
-base values and contextual translation reads. The comparison tolerates
-the observed Odoo 18 serialization of standard HTML void elements (`<br>` / `<br/>`,
-`<img ...>` / `<img .../>`) and empty QWeb elements (`<t ...></t>` / `<t .../>`).
-It also recognizes an empty final paragraph whose only attribute is an unfinished
-double-quoted literal `style`, such as `<p style="margin:0px`, when Odoo completes
-it as `<p style="margin:0px"/>`. This narrow EOF case requires balanced preceding
-elements and a style value containing only ASCII letters/digits, spaces and
-`. : ; # % _ + -`. It excludes expression syntax, URLs and other attributes.
-Other malformed structure is never repaired.
+base values and contextual translation reads. Odoo 18 rewrites sanitized HTML
+when it saves it, and the field's definition decides how. `mail.template.body_html`
+uses XML syntax: `<br/>`, `<div/>`, `<t .../>`, and `<p style="margin:0px"/>` for a
+final paragraph authored as `<p style="margin:0px`. Fields such as
+`res.partner.comment` and `ir.actions.act_window.help` use HTML syntax instead:
+`<br>`, `<div></div>` and `<p style="margin:0px"></p>`. They also drop `<t>`
+elements.
+
+The comparison accepts either form of standard HTML void elements and of empty
+`t`, `div` and `p` elements, whichever one was authored. Other empty elements,
+such as `<span></span>` and `<span/>`, must match exactly.
+
+An element that Odoo removed stays a difference. QWeb `<t>` elements authored
+for a field that drops them therefore appear in every plan; remove them from the
+definition.
+
+The unfinished final paragraph is recognized only when it is empty and its one
+attribute is a double-quoted literal `style`. This narrow EOF case requires
+balanced preceding elements and a style value containing only ASCII
+letters/digits, spaces and `. : ; # % _ + -`. It excludes expression syntax, URLs
+and other attributes. Other malformed structure is never repaired.
 
 All text and whitespace, entities, attribute spelling/order/values, URLs and QWeb
 expressions remain significant. The helper is for storage comparison, not rendering
@@ -245,6 +262,7 @@ fall back to exact equality. Comments are retained exactly.
 ```ts
 import { equivalentHtml } from '@godoo-dev/stateman';
 equivalentHtml('<t t-out="object.name"></t><br>', '<t t-out="object.name"/><br/>'); // true
+equivalentHtml('<div></div>', '<div/>'); // true
 equivalentHtml('<p>A B<br></p>', '<p>AB<br/></p>'); // false
 ```
 
@@ -381,6 +399,8 @@ record rules and unqualified field context overrides. Apply reviews
 concrete positive links and enumerated unlinks; it never deletes shared targets.
 Ordinary lists remain additive and `exact([])` declares an empty owned set.
 
+<!-- atlas: modules/accounting-tax-type-name-context -->
+
 Odoo 18's standard
 `account.account.tax_ids` field may declare exactly
 `{ append_type_to_tax_name: true }` targeting `account.tax`. This display-label
@@ -505,8 +525,7 @@ read-only orphan detection. See the [Owl app guide](owl-apps.md).
 
 Planning rejects values that cannot be written as authored before any write:
 `READONLY_FIELD` for non-stored fields that `fields_get` reports as readonly
-(`readonly: true` and `store !== true`; stored UI-readonly fields with `store: true`
-remain allowed because Odoo's ORM accepts writes to fields such as `account.tax.company_id`),
+(`readonly: true` and `store !== true`; stored readonly fields remain allowed, see below),
 `INVALID_SELECTION` for selection values other than `false`, `null` or a key from
 the observed selection metadata (selection metadata must be present), and
 `INVALID_FIELD_TYPE` for mismatched shapes. Booleans need a boolean, integers a
@@ -518,6 +537,24 @@ x2many takes a list or, for eligible many2many fields, `exact()`. Each
 readonly exception is `computedField()`'s `state: 'manual'` on `ir.model.fields`,
 which Odoo 18 and 19 report as readonly. Offline lint applies the same rules
 against a schema snapshot.
+
+<!-- atlas: base/readonly-stored-field-write -->
+
+`readonly: true` on a stored field does not tell whether Odoo 18 keeps a written
+value. Except for system fields, planning allows these fields and leaves the
+choice to you:
+
+- Odoo saves `account.tax.company_id`, but still runs the model's own checks.
+  Moving a tax to a new company fails when that company has no parent and no tax
+  group.
+- Odoo saves a stored computed field such as `res.partner.complete_name`, then
+  replaces the value when it recomputes the field.
+- Odoo ignores values written to `create_date` and `create_uid` without an error.
+  Planning rejects these and the other system fields (`id`, `write_date`,
+  `write_uid`, `__last_update`) with `SYSTEM_FIELD`.
+
+The check after apply reports a value that Odoo has not kept by then. A value
+that Odoo replaces later shows up only in a later `drift`.
 
 ### Authorized-company context
 

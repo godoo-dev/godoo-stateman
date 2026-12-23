@@ -196,10 +196,11 @@ accepts `18` (default) or `19`. If the interpreter is missing, times out or fail
 each snippet gets a `SAFE_EVAL_UNCHECKED` warning rather than passing silently.
 
 Behavior change: live planning now validates field values more strictly. It rejects
-writes to non-stored readonly fields (`READONLY_FIELD`; stored UI-readonly fields
-with `store: true` remain allowed), selection values outside the observed
-keys or without selection metadata (`INVALID_SELECTION`), and values whose shape does
-not fit the field type (`INVALID_FIELD_TYPE`) before any write is planned.
+writes to non-stored readonly fields (`READONLY_FIELD`), selection values outside the
+observed keys or without selection metadata (`INVALID_SELECTION`), and values whose
+shape does not fit the field type (`INVALID_FIELD_TYPE`) before any write is planned.
+Stored readonly fields remain allowed, although
+[Odoo may not keep the value](docs/index.md#field-value-validation).
 
 ### Install-free Owl apps
 

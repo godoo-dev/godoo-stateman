@@ -55,6 +55,7 @@ function checkFieldContext(field: FieldMetadata, source: ExactSource): void {
   if (field.context && !record(field.context))
     fail('EXACT_VISIBILITY', `${source.externalId} (${source.model}.${source.field}): unsupported non-object relation field context`);
   if (field.context && Object.keys(field.context).length) {
+    // atlas: modules/accounting-tax-type-name-context
     // Odoo 18 core account.tax uses this flag only in _compute_display_name.
     // Qualify the complete source/target tuple and exact value, never the key
     // alone. Metadata stays in schema observations for stale-plan validation.

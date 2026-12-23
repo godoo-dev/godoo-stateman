@@ -95,10 +95,12 @@ await client.write(
 );
 const [partnerModel] = await client.searchRead('ir.model', [['model', '=', 'res.partner']], { fields: [] });
 assert.ok(partnerModel);
-const sourceHtml = '<p>Source<br></p><t t-set="label" t-value="\'Example\'"></t><img src="/test.png">';
+const sourceHtml = '<p>Source<br></p><t t-set="label" t-value="\'Example\'"></t><img src="/test.png"><div></div><p></p>';
+// res.partner.comment is stored in the other HTML form; the fresh plan below must stay empty.
+const contactHtml = '<p>Contact<br></p><img src="/test.png"><div></div><p style="margin:0px';
 const languageHtml = { ca_ES: '<p>Català<br></p>', en_GB: '<p>English<br></p><p style="ma', es_ES: '<p>Castellano<br></p>' };
 const storedHtml = {
-  source: '<p>Source<br/></p><t t-set="label" t-value="\'Example\'"/><img src="/test.png"/>',
+  source: '<p>Source<br/></p><t t-set="label" t-value="\'Example\'"/><img src="/test.png"/><div/><p/>',
   ca_ES: '<p>Català<br/></p>',
   en_GB: '<p>English<br/></p><p style="ma"/>',
   es_ES: '<p>Castellano<br/></p>',
@@ -138,6 +140,7 @@ for (const inactiveBase of [false, true]) {
       description: translated('Default description', descriptionByLanguage),
       body_html: translated(sourceHtml, languageHtml),
     }),
+    resource('res.partner', `${templateId}_contact`, { name: 'Stateman synthetic contact', comment: contactHtml }),
   ];
   const htmlJournal = await openRecoveryJournal(join(root, `html-${inactiveBase}-recovery.json`));
   try {

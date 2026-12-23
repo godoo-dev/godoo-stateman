@@ -484,10 +484,10 @@ async function readTranslations(ctx: PlanContext, resources: InspectedResource[]
       if (!field || field.relation || typeof entry.value !== 'string') fail('TRANSLATION_UNSUPPORTED', `${id}: translation needs a scalar string field`);
       const defaultValue = desired.get(id)![entry.field];
       if (typeof defaultValue !== 'string') fail('TRANSLATION_UNSUPPORTED', `${id}.${entry.field}: translation needs an authored string default`);
+      // atlas: base/translations-context-lang-read-write
       const baseLang = ctx.context.lang === false ? 'en_US' : ctx.context.lang;
       if (entry.lang === baseLang && !fieldEqual(defaultValue, entry.value, field))
         fail('TRANSLATION_CONFLICT', `${id}.${entry.field}: base context and translation ${entry.lang} request different values`);
-      // atlas: base/translations-context-lang-read-write
       if (ctx.bindings[id])
         translationReads.push({
           key: translationKey(id, entry.field, entry.lang),
