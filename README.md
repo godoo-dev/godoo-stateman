@@ -316,12 +316,13 @@ operation; see [release preparation](docs/releasing.md).
 
 ## Reports and changes
 
-Maintainers deliver changes as pull requests to `main`. Their procedures are
-not part of this repository.
+Maintainers publish changes to `main` as commits from the development hub this
+project is developed from. Their procedures are not part of this repository.
 
 Report bugs and requests in this repository's
 [issues](https://github.com/godoo-dev/godoo-stateman/issues). Pull requests
-are not accepted; only collaborators can open them.
+are not accepted; only collaborators can open them, and one opened here is
+closed automatically.
 
 ## Semantic navigation
 
