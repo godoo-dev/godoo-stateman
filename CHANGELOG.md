@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.2
+
 - Require `@godoo-dev/client` `0.11.2` and `@godoo-dev/introspection` `0.4.2`
   exactly. The Python reference requires `godoo-client`, `godoo-introspection`
   and, for development, `godoo-testcontainers` `0.6.2`.

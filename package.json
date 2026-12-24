@@ -1,6 +1,6 @@
 {
   "name": "@godoo-dev/stateman",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Declarative Odoo resource planning, explicit recovery, apply and fresh drift for TypeScript",
   "type": "module",
   "license": "LGPL-3.0-only",
