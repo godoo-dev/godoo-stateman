@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.3
+
 - `equivalentHtml` and planning accept both forms in which Odoo 18 stores an empty
   list item: `<li/>`, and `<li>` without its closing tag. An authored `<li></li>`
   directly followed by the next list tag no longer causes the same update in every
