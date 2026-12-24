@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require `@godoo-dev/client` `0.11.2` and `@godoo-dev/introspection` `0.4.2`
+  exactly. The Python reference requires `godoo-client`, `godoo-introspection`
+  and, for development, `godoo-testcontainers` `0.6.2`.
 - Planning and lint reject a string for `ir.actions.client.params` with
   `INVALID_FIELD_TYPE`. Odoo 18 evaluates the stored text as Python, so JSON text
   containing `true` or `null` made every later read of `params` fail. Pass a plain

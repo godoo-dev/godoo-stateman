@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -317,18 +317,18 @@ wheels = [
 
 [[package]]
 name = "godoo-client"
-version = "0.5.0"
+version = "0.6.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2f/d0/9bd11c749ad49bca7fd9e363977eca36fdcba782bf9ccceda6d8553bf259/godoo_client-0.5.0-py3-none-any.whl", hash = "sha256:6fdb9789b2fb662d62ff47ad7c347617b46cddb32328629c73c2f97a97edccc2", size = 64562, upload-time = "2026-12-20T20:22:04.224Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/0f/ac60a853aabd1ae2d2349b9fc02dbf26a5ffc9a0f42fd2bfa85e70e2d1c3/godoo_client-0.6.2-py3-none-any.whl", hash = "sha256:bd771abcfd390771e60f1779e0f3297257c6b05cfbd5b40d87b15027d81bf55f", size = 66056, upload-time = "2026-12-24T01:57:40.283Z" },
 ]
 
 [[package]]
 name = "godoo-introspection"
-version = "0.4.0"
+version = "0.6.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "godoo-client" },
@@ -336,7 +336,7 @@ dependencies = [
     { name = "typer" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d9/36/b818bf689a34c51752bf00d6294e65b1d7b6b3a4cbe0297e7fdb4ff41532/godoo_introspection-0.4.0-py3-none-any.whl", hash = "sha256:77b8417c1cd043831706e3cc7ef46cf2cb1b2cbe9bff9a69a14497dc369ce337", size = 14352, upload-time = "2026-10-30T23:21:00.53Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/3d/5805f99a168f51017b7a2d9aeb848b8814ad77793c0d4ffaa23aae87d55a/godoo_introspection-0.6.2-py3-none-any.whl", hash = "sha256:31e4554c13c4e4f6e9c20291fe2184be9cc0e4e5c0d91c15dea69bbbb5d468ea", size = 16762, upload-time = "2026-12-24T01:57:41.011Z" },
 ]
 
 [[package]]
@@ -368,8 +368,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "godoo-client", specifier = ">=0.5.0" },
-    { name = "godoo-introspection", specifier = ">=0.2.0" },
+    { name = "godoo-client", specifier = "==0.6.2" },
+    { name = "godoo-introspection", specifier = "==0.6.2" },
     { name = "networkx", specifier = ">=3.6.1" },
     { name = "platformdirs", specifier = ">=4.9.6" },
     { name = "pydantic", specifier = ">=2.13.4" },
@@ -379,7 +379,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "godoo-testcontainers", specifier = ">=0.2.0" },
+    { name = "godoo-testcontainers", specifier = "==0.6.2" },
     { name = "mkdocs-material", specifier = ">=9" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=0.27" },
     { name = "mypy", specifier = ">=1.13" },
@@ -392,14 +392,14 @@ dev = [
 
 [[package]]
 name = "godoo-testcontainers"
-version = "0.4.0"
+version = "0.6.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "godoo-client" },
     { name = "testcontainers" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/10/8d/ee319ff574136cf77362a1e055425e537280a56ec43dc5a6af759b4fc72a/godoo_testcontainers-0.4.0-py3-none-any.whl", hash = "sha256:981d0bc2a966e8e9762ea5df0fb474cf7a8ac4fb38efa1b3cb06f185f355562a", size = 13128, upload-time = "2026-10-30T23:21:01.585Z" },
+    { url = "https://files.pythonhosted.org/packages/51/22/2835d3c1e132eb24089d705e1a2c837641d80883178ae0516f6a108d124d/godoo_testcontainers-0.6.2-py3-none-any.whl", hash = "sha256:1e03c99be21cadcc0dea3468388291e68a7dbc1ea3086eb2f90d98f74b364f5d", size = 13731, upload-time = "2026-12-24T01:57:42.155Z" },
 ]
 
 [[package]]

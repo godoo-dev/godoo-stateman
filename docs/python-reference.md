@@ -50,7 +50,7 @@ fact, not a recommended successor interface. Never log connection objects or
 passwords. `plan` reads the remote instance; `apply` and `import` mutate it.
 
 <!-- atlas: base/web-document-read-save -->
-The executor calls `OdooClient.document_save()` from `godoo-client>=0.5.0` once
+The executor calls `OdooClient.document_save()` from `godoo-client==0.6.2` once
 per create, update or archive. Each `web_save` includes the record's fields and
 relation commands. If Odoo rejects a command, that entire save rolls back.
 The executor stops, reports the failing step and skips later steps. Earlier
