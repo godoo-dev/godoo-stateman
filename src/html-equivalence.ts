@@ -3,7 +3,11 @@
 const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 // Elements Odoo 18 stores as `<div/>` in some HTML fields and as `<div></div>` in
 // others when they are empty. Kept to the forms observed on a server.
-const emptyElements = new Set(['t', 'div', 'p', 'span', 'td']);
+const emptyElements = new Set(['t', 'div', 'p', 'span', 'td', 'li']);
+// Odoo 18 stores an empty `li` in the HTML form without its closing tag. It does so only
+// directly before the next item or the end of the list: whitespace that followed the
+// item is stored inside it, as `<li> </li>`, and stays a difference.
+const itemEnd = /^(?:<li[\s/>]|<\/[uo]l>)/;
 const rawElements = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext']);
 const attributes = /^(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*\s*$/;
 
@@ -69,8 +73,9 @@ function scanTag(scan: Scan): Step {
     if (scan.stack.pop() !== name) scan.balanced = false;
     scan.result.push(raw);
   } else {
-    if (!selfClosing && !voidElements.has(name)) scan.stack.push(name);
-    scan.result.push(openingTag(raw, name, selfClosing));
+    const bareItem = name === 'li' && !selfClosing && itemEnd.test(source.slice(end + 1, end + 6));
+    if (!selfClosing && !bareItem && !voidElements.has(name)) scan.stack.push(name);
+    scan.result.push(bareItem ? `${raw}</li>` : openingTag(raw, name, selfClosing));
   }
   scan.offset = end + 1;
   return 'next';
@@ -99,7 +104,8 @@ function openingTag(raw: string, name: string, selfClosing: boolean): string {
 /**
  * Compare HTML using bounded Odoo 18 storage serialization rules. The field
  * definition selects one of two stored forms, such as `<br/>` and `<div/>` or
- * `<br>` and `<div></div>`; both match the authored value. Text, whitespace,
+ * `<br>` and `<div></div>`; both match the authored value. An empty `li` is
+ * stored as `<li/>` or as `<li>` without a closing tag. Text, whitespace,
  * entities and attributes stay exact, and an element that Odoo removed is a
  * difference. Unsupported syntax falls back to exact equality. This neither
  * renders nor sanitizes either input.

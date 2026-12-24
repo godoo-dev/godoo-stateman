@@ -231,18 +231,22 @@ have an authored string default, including manually supplied inspections.
 For fields reported as `html`, planning uses `equivalentHtml(a, b)` for both
 base values and contextual translation reads. Odoo 18 rewrites sanitized HTML
 when it saves it, and the field's definition decides how. `mail.template.body_html`
-uses XML syntax: `<br/>`, `<div/>`, `<span/>`, `<td/>`, `<t .../>`, and `<p style="margin:0px"/>` for a
+uses XML syntax: `<br/>`, `<div/>`, `<span/>`, `<td/>`, `<li/>`, `<t .../>`, and `<p style="margin:0px"/>` for a
 final paragraph authored as `<p style="margin:0px`. Fields such as
 `res.partner.comment` and `ir.actions.act_window.help` use HTML syntax instead:
 `<br>`, `<div></div>`, `<span></span>`, `<td></td>` and
-`<p style="margin:0px"></p>`. They also drop `<t>`
-elements.
+`<p style="margin:0px"></p>`. They store an empty list item as `<li>` without its
+closing tag, and drop `<t>` elements.
 
 The comparison accepts either form of standard HTML void elements and of empty
-`t`, `div`, `p`, `span` and `td` elements, whichever one was authored. It also
-accepts `<br />`, whose space Odoo does not keep. Other empty elements, such as
-`<b></b>` and `<b/>`, and other spaced forms, such as `<hr />`, must match
-exactly.
+`t`, `div`, `p`, `span`, `td` and `li` elements, whichever one was authored. An
+`<li>` without a closing tag counts as empty only directly before the next `<li>`
+or the closing `</ul>` or `</ol>`. Fields that use HTML syntax store whitespace
+authored after an empty item inside that item, which stays a difference in every
+plan; for these fields, write the next tag directly after `<li></li>`. The
+comparison also accepts `<br />`, whose space Odoo does not keep. Other empty
+elements, such as `<b></b>` and `<b/>`, and other spaced forms, such as `<hr />`,
+must match exactly.
 
 An element that Odoo removed stays a difference. QWeb `<t>` elements authored
 for a field that drops them therefore appear in every plan; remove them from the
@@ -268,8 +272,25 @@ fall back to exact equality. Comments are retained exactly.
 import { equivalentHtml } from '@godoo-dev/stateman';
 equivalentHtml('<t t-out="object.name"></t><br>', '<t t-out="object.name"/><br/>'); // true
 equivalentHtml('<div></div>', '<div/>'); // true
+equivalentHtml('<ul><li></li></ul>', '<ul><li></ul>'); // true
 equivalentHtml('<p>A B<br></p>', '<p>AB<br/></p>'); // false
 ```
+
+### Check for markup Odoo removes
+
+<!-- atlas: base/html-sanitizer-removed-markup -->
+
+`checkSanitization(html, fieldAttrs)` returns warnings for markup that Odoo's
+sanitizer is expected to remove. Pass the field's `fields_get` description as
+`fieldAttrs`. When it reports `sanitize`, scripts, embedded content and event
+handler attributes such as `onclick` always give a warning; Odoo 18 removes event
+handlers even when `sanitize_attributes` is false.
+
+`fields_get` does not say whether a field removes form controls or conditional
+comments, so by default the function does not mention them. If you know the field's
+definition, add `sanitize_form: true` or `sanitize_conditional_comments: true` to
+get those warnings. An empty result does not prove that Odoo keeps the markup; a
+fresh plan after apply does.
 
 ## Apply and failure handling
 

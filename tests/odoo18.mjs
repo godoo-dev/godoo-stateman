@@ -95,12 +95,14 @@ await client.write(
 );
 const [partnerModel] = await client.searchRead('ir.model', [['model', '=', 'res.partner']], { fields: [] });
 assert.ok(partnerModel);
-const sourceHtml = '<p>Source<br></p><t t-set="label" t-value="\'Example\'"></t><img src="/test.png"><div></div><p></p>';
+const sourceHtml =
+  '<p>Source<br></p><t t-set="label" t-value="\'Example\'"></t><img src="/test.png"><div></div><ul><li></li><li>A</li><li></li></ul><ol>\n  <li></li>\n  <li>B</li>\n  <li></li>\n</ol><p></p>';
 // res.partner.comment is stored in the other HTML form; the fresh plan below must stay empty.
-const contactHtml = '<p>Contact<br></p><img src="/test.png"><div></div><p style="margin:0px';
+const contactHtml = '<p>Contact<br></p><img src="/test.png"><div></div><ul><li></li><li>A</li><li></li></ul><ol><li></li></ol><p style="margin:0px';
 const languageHtml = { ca_ES: '<p>Català<br></p>', en_GB: '<p>English<br></p><p style="ma', es_ES: '<p>Castellano<br></p>' };
 const storedHtml = {
-  source: '<p>Source<br/></p><t t-set="label" t-value="\'Example\'"/><img src="/test.png"/><div/><p/>',
+  source:
+    '<p>Source<br/></p><t t-set="label" t-value="\'Example\'"/><img src="/test.png"/><div/><ul><li/><li>A</li><li/></ul><ol>\n  <li/>\n  <li>B</li>\n  <li/>\n</ol><p/>',
   ca_ES: '<p>Català<br/></p>',
   en_GB: '<p>English<br/></p><p style="ma"/>',
   es_ES: '<p>Castellano<br/></p>',

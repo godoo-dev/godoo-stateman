@@ -54,6 +54,8 @@ detectOrphans(connection, inspectionOrFixture, { namespaces, action? }): Promise
 - `menus`: `{ id, name, action?, parent?, sequence?, groups? }` as `ir.ui.menu`.
 - `extraResources`: further portable `ResourceDefinition`s (see below).
 
+<!-- atlas: base/group-membership-fields -->
+
 Every `id` becomes `<namespace>.<id>`. The `asset_<kind>` and
 `asset_<kind>_attachment` IDs are reserved. `groups` are written to `groups_id`, or
 to `group_ids` with `odooMajor: 19`. Group lists are additive: removing a group from
@@ -117,6 +119,8 @@ one `ir.asset`:
 | xml | `<ns>.asset_xml_attachment` | `<ns>.asset_xml` | `/<ns>/static/src/bundle.xml` | `application/xml` |
 | scss | `<ns>.asset_scss_attachment` | `<ns>.asset_scss` | `/<ns>/static/src/bundle.scss` | `text/scss` |
 
+<!-- atlas: base/asset-bundle-refresh -->
+
 Files are sorted by name and each is preceded by a boundary comment, so the same
 sources always produce the same bytes. XML files are merged into one
 `<templates>` root, which keeps every `xmlns:*` declaration from the sources
@@ -152,6 +156,8 @@ foreign aliases and, for archive, the `active` field. Field removals are refused
 the planner; an orphaned computed field stays until it is removed by hand.
 
 ## Safe rollback
+
+<!-- atlas: base/asset-bundle-refresh -->
 
 `buildDeactivationFixture(app)` returns a fixture with only the app's `ir.asset`
 slots, each with just `active: false`, bound by XML ID with an adoption lookup on

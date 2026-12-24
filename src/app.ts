@@ -85,7 +85,10 @@ export interface OwlAppBuildOptions {
   readonly safeEval?: SafeEvalLintOptions;
   /** Shorthand for `safeEval: { python }`. */
   readonly python?: string;
-  /** Selects the group relation name: `groups_id` (18, default) or `group_ids` (19). */
+  /**
+   * Selects the group relation name: `groups_id` (18, default) or `group_ids` (19).
+   * @see atlas:base/group-membership-fields
+   */
   readonly odooMajor?: 18 | 19;
 }
 export interface OwlAppBuildResult {
@@ -243,6 +246,7 @@ function assetResources(app: OwlApp): ResourceDefinition[] {
         datas: bytes.toString('base64'),
       }),
       // The content hash in the name makes the ir.asset change with the bytes, so Odoo drops cached bundles.
+      // atlas: base/asset-bundle-refresh
       resource('ir.asset', `${ns}.asset_${kind}`, assetValues(app, kind, `${kind} ${createHash('sha256').update(bytes).digest('hex').slice(0, 12)}`), {
         dependsOn: [attachment],
       }),

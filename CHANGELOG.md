@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `equivalentHtml` and planning accept both forms in which Odoo 18 stores an empty
+  list item: `<li/>`, and `<li>` without its closing tag. An authored `<li></li>`
+  directly followed by the next list tag no longer causes the same update in every
+  plan.
+- `checkSanitization` warns about event handler attributes even when
+  `sanitize_attributes` is false, because Odoo 18 removes them anyway, and no longer
+  mistakes text or URLs such as `/?online=1` for one. It no longer
+  warns about form controls or conditional comments based on `fields_get`, which
+  does not report whether a field removes them. Set `sanitize_form` or
+  `sanitize_conditional_comments` to `true` in the field attributes to get those
+  warnings.
+
 ## 0.4.2
 
 - Require `@godoo-dev/client` `0.11.2` and `@godoo-dev/introspection` `0.4.2`

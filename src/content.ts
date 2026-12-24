@@ -135,6 +135,12 @@ export interface SanitizationWarning {
 /**
  * Heuristic check: scan HTML for patterns that Odoo's sanitizer would strip.
  * Returns warnings — not errors. The post-apply re-plan is the definitive check.
+ *
+ * `fieldAttrs` is the field's `fields_get` description. Odoo 18 leaves
+ * `sanitize_form` and `sanitize_conditional_comments` out of it, so form controls
+ * and conditional comments are reported only when the caller sets that key to
+ * `true` from the field's definition. No warning does not mean they are kept.
+ * @see atlas:base/html-sanitizer-removed-markup
  */
 export function checkSanitization(html: string, fieldAttrs: Record<string, unknown>): SanitizationWarning[] {
   if (!fieldAttrs.sanitize) return [];
@@ -157,16 +163,16 @@ export function checkSanitization(html: string, fieldAttrs: Record<string, unkno
     });
   }
 
-  // Event handlers — stripped when sanitize_attributes=true
-  if (fieldAttrs.sanitize_attributes !== false && /\bon\w+\s*=/i.test(html)) {
+  // Event handlers — always stripped when sanitize=true, even with sanitize_attributes=false
+  if (/<[a-z](?:"[^"]*"|'[^']*'|[^'"<>])*?(?<=[\s/"'])on\w+\s*=/i.test(html)) {
     warnings.push({
       pattern: 'event_handler',
-      message: 'HTML contains event handler attributes likely stripped (sanitize_attributes=true)',
+      message: 'HTML contains event handler attributes that will be stripped',
     });
   }
 
-  // <form>, <input>, <select> — stripped when sanitize_form=true
-  if (fieldAttrs.sanitize_form !== false && /<(form|input|select|textarea)[\s>]/i.test(html)) {
+  // <form>, <input>, <select>, <textarea> — stripped when sanitize_form=true, which fields_get does not report
+  if (fieldAttrs.sanitize_form === true && /<(form|input|select|textarea)[\s>]/i.test(html)) {
     warnings.push({
       pattern: 'form',
       message: 'HTML contains form elements likely stripped (sanitize_form=true)',
@@ -181,11 +187,11 @@ export function checkSanitization(html: string, fieldAttrs: Record<string, unkno
     });
   }
 
-  // Conditional comments — stripped when sanitize_conditional_comments is not explicitly false
-  if (fieldAttrs.sanitize_conditional_comments !== false && /<!--\[if/i.test(html)) {
+  // Conditional comments — stripped when sanitize_conditional_comments=true, which fields_get does not report
+  if (fieldAttrs.sanitize_conditional_comments === true && /<!--\[if/i.test(html)) {
     warnings.push({
       pattern: 'conditional_comment',
-      message: 'HTML contains IE conditional comments likely stripped',
+      message: 'HTML contains IE conditional comments likely stripped (sanitize_conditional_comments=true)',
     });
   }
 
