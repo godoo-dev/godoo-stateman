@@ -387,6 +387,7 @@ async function readCompanyChunk(ctx: PlanContext, batch: CompanyBatch, chunk: In
   const ids = chunk.map(r => ctx.bindings[r.externalId]).sort((a, b) => a - b);
   // The read can return a fallback even without a per-company override.
   // atlas: modules/accounting-account-code-company-context
+  // atlas: base/company-dependent-value-fallback
   const rows = await ctx.search(batch.model, [['id', 'in', ids]], batch.names, undefined, batch.context);
   const byId = new Map(rows.map(row => [row.id, row]));
   if (rows.length !== byId.size || rows.some(row => !ids.includes(row.id as number))) fail('INVALID_READ', `Invalid company batch for ${batch.model}`);

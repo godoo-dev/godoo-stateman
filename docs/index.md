@@ -520,17 +520,22 @@ Stateman keeps captured account IDs when applying a company change. To re-resolv
 an account in another company, treat it as a new lookup and review the resulting
 reference before applying it.
 
-Values describe Odoo's **effective** per-company read, including its fallback;
-they do not assert that an explicit JSONB override exists. If the fallback already
-matches, there is no write. `false` requests an effective false for relation,
-boolean and string/date fields; numeric fields require a number (use `0`, not
-`false`). `null` and removing an override to resume a fallback are unsupported.
-Omitted companies preserve their overrides and effective values. Contextual writes
-are deferred until resource identity and referenced resources are ready. Every
-operation shows `companyId`, record/XML ID, field, effective `before` value,
-desired `values` and full context; fresh
-company reads participate in stale checks. Partial failure uses the same retained
-create receipts and ordinary re-plan/review/retry path.
+<!-- atlas: base/company-dependent-value-fallback -->
+
+Values describe Odoo's **effective** per-company read, including its fallback; they do not
+assert that an explicit JSONB override exists. If the fallback already matches, there is
+no write. A declared value cannot be pinned while it equals the company's current default:
+Odoo does not keep it as an override, even when Stateman writes it. If that default
+changes later, the effective value changes with it, and the next plan reports the
+difference as drift. Without a default, the same applies to a numeric `0`: a default set
+later replaces it. `false` requests an effective false for relation, boolean and
+string/date fields; numeric fields require a number (use `0`, not `false`). `null` and an
+explicit override removal operation are unsupported. Omitted companies keep their
+effective values. Contextual writes are deferred until resource identity and referenced
+resources are ready. Every operation shows `companyId`, record/XML ID, field, effective
+`before` value, desired `values` and full context; fresh company reads participate in
+stale checks. Partial failure uses the same retained create receipts and ordinary
+re-plan/review/retry path.
 
 ## Computed fields and MIS Builder
 

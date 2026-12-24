@@ -27,7 +27,12 @@ The adapter uses the published client 0.8.0 lifecycle API, adopted by the Statem
 
 Installing an addon can install its dependencies and rebuild the Odoo registry.
 
-An upgrade may update the registry, catalog and dependent addons. Preview is limited to visible
+<!-- atlas: base/modules-upgrade-reloads-dependents -->
+
+An upgrade may update the registry, catalog and dependent addons. On Odoo 18 it upgrades every
+installed addon that depends on the selected one, directly or indirectly, and reloads their data files.
+That can overwrite edits to records those addons created, unless the record's `ir.model.data`
+row has `noupdate` set. Preview is limited to visible
 registered addon facts; it does not prove filesystem/external prerequisites or
 enumerate every internal upgrade effect.
 
