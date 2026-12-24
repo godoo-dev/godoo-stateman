@@ -17,6 +17,7 @@ export interface ComputedFieldValues {
   help?: string;
 }
 /** Plain source bytes become an ordinary, protected ir.model.fields resource. */
+// atlas: base/manual-field-create-and-write
 export function computedField(model: string, externalId: string, values: ComputedFieldValues, options?: ResourceOptions): ResourceDefinition {
   const { label, type, depends, ...native } = values;
   if (

@@ -18,13 +18,6 @@ function nativeReadonlyWrite(model: string, name: string, raw: unknown): boolean
   return model === 'ir.model.fields' && name === 'state' && raw === 'manual';
 }
 
-/** Odoo 18/19 declare ir.actions.client.params as binary, while its inverse accepts a plain JSON object. */
-function isClientActionParams(model: string, name: string, raw: unknown): boolean {
-  return (
-    model === 'ir.actions.client' && name === 'params' && !!raw && typeof raw === 'object' && !Array.isArray(raw) && !isResourceRef(raw) && !isLookupRef(raw)
-  );
-}
-
 const describe = (value: unknown): string =>
   isResourceRef(value) ? 'a managed ref' : isLookupRef(value) ? 'a lookup' : Array.isArray(value) ? 'a list' : value === null ? 'null' : typeof value;
 
@@ -64,7 +57,18 @@ export function fieldValueIssue(model: string, name: string, field: FieldMetadat
     }
     return undefined;
   }
-  if (isClientActionParams(model, name, raw)) return undefined;
+  return directValueIssue(model, name, field, raw);
+}
+
+/** Odoo 18/19 declare ir.actions.client.params as binary, while its inverse accepts a plain JSON object. */
+function directValueIssue(model: string, name: string, field: FieldMetadata, raw: unknown): FieldValueIssue | undefined {
+  const label = `${model}.${name}`;
+  if (model === 'ir.actions.client' && name === 'params') {
+    // atlas: base/client-action-params-encoding
+    // Odoo stores a string unchecked and evaluates it as Python on every read, so JSON text with true or null breaks reads.
+    if (typeof raw === 'string') return { code: 'INVALID_FIELD_TYPE', message: `${label}: expects a plain object, not a string` };
+    if (!!raw && typeof raw === 'object' && !Array.isArray(raw) && !isResourceRef(raw) && !isLookupRef(raw)) return undefined;
+  }
   return valueIssue(label, field, raw);
 }
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Planning and lint reject a string for `ir.actions.client.params` with
+  `INVALID_FIELD_TYPE`. Odoo 18 evaluates the stored text as Python, so JSON text
+  containing `true` or `null` made every later read of `params` fail. Pass a plain
+  object instead of JSON text.
 - `equivalentHtml` and planning accept both forms in which Odoo 18 stores empty
   `div` and `p` elements (`<div></div>` and `<div/>`), and an unfinished final
   paragraph completed as `<p style="..."></p>`. These no longer cause the same

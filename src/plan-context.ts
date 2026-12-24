@@ -230,6 +230,7 @@ async function resolveResourceRef(ctx: PlanContext, value: { externalId: string 
 }
 
 /** Resolve a Reference field value to Odoo's canonical "model,id" form. */
+// atlas: base/reference-field-encoding
 export async function resolveReference(ctx: PlanContext, value: unknown, field: FieldMetadata, label: string): Promise<unknown> {
   if (value === false || value === null) return false;
   let model: string;

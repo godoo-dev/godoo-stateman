@@ -83,6 +83,8 @@ models. Ordinary lists use positive links to preserve unrelated/manual records.
 
 ### Reference fields
 
+<!-- atlas: base/reference-field-encoding -->
+
 Use the same managed `ref()` for Odoo `reference` fields, including menu actions:
 
 ```ts
@@ -522,6 +524,7 @@ read-only orphan detection. See the [Owl app guide](owl-apps.md).
 
 <!-- atlas: base/introspect-fields-get -->
 <!-- atlas: base/field-types-taxonomy -->
+<!-- atlas: base/manual-field-create-and-write -->
 
 Planning rejects values that cannot be written as authored before any write:
 `READONLY_FIELD` for non-stored fields that `fields_get` reports as readonly
@@ -530,13 +533,21 @@ Planning rejects values that cannot be written as authored before any write:
 the observed selection metadata (selection metadata must be present), and
 `INVALID_FIELD_TYPE` for mismatched shapes. Booleans need a boolean, integers a
 safe integer and floats/monetary a finite number. Char, text, HTML, date, datetime
-and binary take a string, `false` or `null`. Scalar fields reject `ref()` and
+and binary take a string, `false` or `null`
+(except `ir.actions.client.params`, below). Scalar fields reject `ref()` and
 lookups. Many2one takes `false`, `null`, a positive ID, `ref()` or a lookup;
 x2many takes a list or, for eligible many2many fields, `exact()`. Each
 `companyValues()` entry follows the same scalar or selection contract. The one
 readonly exception is `computedField()`'s `state: 'manual'` on `ir.model.fields`,
 which Odoo 18 and 19 report as readonly. Offline lint applies the same rules
 against a schema snapshot.
+
+<!-- atlas: base/client-action-params-encoding -->
+
+`ir.actions.client.params` reports type `binary` but takes a plain JSON object.
+Planning and lint reject a string with `INVALID_FIELD_TYPE`: Odoo 18 stores it
+unchecked and evaluates it as Python on every read, so JSON text containing
+`true` or `null` makes every later read of `params` fail. Write the object itself.
 
 <!-- atlas: base/readonly-stored-field-write -->
 

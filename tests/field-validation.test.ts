@@ -55,6 +55,13 @@ describe('live field-value validation', () => {
     expect(fieldValueIssue('x', 'display_name', { type: 'char', readonly: true, store: false }, 'X')?.code).toBe('READONLY_FIELD');
   });
 
+  it('takes client action params as an object, not a string', () => {
+    const field = { type: 'binary', store: false };
+    const issue = (raw: unknown) => fieldValueIssue('ir.actions.client', 'params', field, raw)?.code;
+    expect(['{"a": true}', '{"a": 1}', ''].map(issue)).toEqual(Array(3).fill('INVALID_FIELD_TYPE'));
+    expect([{ a: true, b: null }, false, null].map(issue)).toEqual(Array(3).fill(undefined));
+  });
+
   it('keeps exact() restricted to eligible many2many fields', () => {
     expect(fieldValueIssue('x', 'children', { type: 'one2many', relation: 'x' }, exact([1]))?.code).toBe('EXACT_UNSUPPORTED');
     expect(fieldValueIssue('x', 'items', { type: 'many2many', relation: 'x', store: true }, exact([1]))).toBeUndefined();
