@@ -3,7 +3,7 @@
 const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 // Elements Odoo 18 stores as `<div/>` in some HTML fields and as `<div></div>` in
 // others when they are empty. Kept to the forms observed on a server.
-const emptyElements = new Set(['t', 'div', 'p']);
+const emptyElements = new Set(['t', 'div', 'p', 'span', 'td']);
 const rawElements = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext']);
 const attributes = /^(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*\s*$/;
 
@@ -89,6 +89,8 @@ function tagEnd(source: string, start: number): number | undefined {
   return undefined;
 }
 function openingTag(raw: string, name: string, selfClosing: boolean): string {
+  // Odoo 18 does not keep the space of `<br />`; no other spaced form is equated.
+  if (raw === '<br />') return '<br>';
   if (selfClosing && voidElements.has(name)) return raw.slice(0, -2) + '>';
   if (selfClosing && emptyElements.has(name)) return `${raw.slice(0, -2)}></${name}>`;
   return raw;

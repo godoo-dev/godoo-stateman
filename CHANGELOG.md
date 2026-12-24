@@ -7,9 +7,9 @@
   containing `true` or `null` made every later read of `params` fail. Pass a plain
   object instead of JSON text.
 - `equivalentHtml` and planning accept both forms in which Odoo 18 stores empty
-  `div` and `p` elements (`<div></div>` and `<div/>`), and an unfinished final
-  paragraph completed as `<p style="..."></p>`. These no longer cause the same
-  update in every plan.
+  `div`, `p`, `span` and `td` elements (`<div></div>` and `<div/>`), a `<br />`
+  stored without its space, and an unfinished final paragraph completed as
+  `<p style="..."></p>`. These no longer cause the same update in every plan.
 - Correct the guide: the stored HTML form depends on the field, and Odoo does not
   keep every value written to a stored readonly field.
 

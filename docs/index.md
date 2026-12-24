@@ -231,15 +231,18 @@ have an authored string default, including manually supplied inspections.
 For fields reported as `html`, planning uses `equivalentHtml(a, b)` for both
 base values and contextual translation reads. Odoo 18 rewrites sanitized HTML
 when it saves it, and the field's definition decides how. `mail.template.body_html`
-uses XML syntax: `<br/>`, `<div/>`, `<t .../>`, and `<p style="margin:0px"/>` for a
+uses XML syntax: `<br/>`, `<div/>`, `<span/>`, `<td/>`, `<t .../>`, and `<p style="margin:0px"/>` for a
 final paragraph authored as `<p style="margin:0px`. Fields such as
 `res.partner.comment` and `ir.actions.act_window.help` use HTML syntax instead:
-`<br>`, `<div></div>` and `<p style="margin:0px"></p>`. They also drop `<t>`
+`<br>`, `<div></div>`, `<span></span>`, `<td></td>` and
+`<p style="margin:0px"></p>`. They also drop `<t>`
 elements.
 
 The comparison accepts either form of standard HTML void elements and of empty
-`t`, `div` and `p` elements, whichever one was authored. Other empty elements,
-such as `<span></span>` and `<span/>`, must match exactly.
+`t`, `div`, `p`, `span` and `td` elements, whichever one was authored. It also
+accepts `<br />`, whose space Odoo does not keep. Other empty elements, such as
+`<b></b>` and `<b/>`, and other spaced forms, such as `<hr />`, must match
+exactly.
 
 An element that Odoo removed stays a difference. QWeb `<t>` elements authored
 for a field that drops them therefore appear in every plan; remove them from the

@@ -23,6 +23,7 @@ The adapter uses the published client 0.8.0 lifecycle API, adopted by the Statem
 0.2.0 candidate, including its verified postconditions and catalog revision.
 
 <!-- atlas: base/modules-install-lifecycle -->
+<!-- atlas: base/modules-immediate-operation-results -->
 
 Installing an addon can install its dependencies and rebuild the Odoo registry.
 
