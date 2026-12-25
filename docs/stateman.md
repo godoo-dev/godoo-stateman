@@ -198,7 +198,7 @@ HTML/translation contribution. The owning candidate's API guide defines the supp
 metadata and effective-value/fallback boundaries. Domain-hidden relation links
 are identified and refused before writes. These additions are merged into
 Stateman `develop` at `27096b3`; hosted offline, package, disposable Odoo 18 and
-required checks passed. They remain unpublished; the published 0.1.0 baseline is unchanged. The merged PR
+required checks passed. They were published to npm in 0.2.0. The merged PR
 retains the public delivery account; private historical evidence
 is not a normal-use prerequisite. The subsequent
 [standard accounting context correction](https://github.com/godoo-dev/godoo-stateman/pull/4)

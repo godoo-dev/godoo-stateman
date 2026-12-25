@@ -5,7 +5,7 @@ import { scopedAcceptance, standardContextAcceptance } from './scoped-acceptance
 import { scopedStore } from './scoped-client.js';
 
 describe('scoped relation and company values', () => {
-  it('qualifies the bounded accounting display context', standardContextAcceptance);
+  it.each([18, 19] as const)('qualifies the bounded accounting display context on Odoo %s', standardContextAcceptance);
   it('reconciles exact sets and company values through failure/recovery', scopedAcceptance);
   it.each(['missing-context', 'partial-companies', 'field-context', 'record-rule', 'target-hidden', 'non-m2m', 'competing-context'] as const)(
     'refuses unsafe exact visibility: %s',
@@ -29,6 +29,75 @@ describe('scoped relation and company values', () => {
       expect(store.mutations).toHaveLength(0);
     },
   );
+  describe('links a field domain can hide', () => {
+    const setup = (major: number, fieldDomain: unknown) => {
+      const { store, context } = scopedStore();
+      store.version = `${major}.0`;
+      const visible = store.seed('x', { name: 'Sale' });
+      const outside = store.seed('x', { name: 'Purchase' });
+      store.seed('x', { name: 'Sale', items: [visible] }, 'scope.root');
+      Object.assign(store.schema.x.items, { domain: fieldDomain });
+      const run = (ids: number[]) => plan([resource('x', 'scope.root', { items: exact(ids) })], store.connection(), { context, odooMajorVersions: [major] });
+      return { store, visible, outside, run };
+    };
+    const literal = [['name', '=', 'Sale']];
+    const company = "['|', ('company_id', '=', False), ('company_id', 'parent_of', [company_id])]";
+    it.each([
+      ['a domain the server applies', literal],
+      ['a company domain combined with a field domain', `(company_id and ${company} or ${company}) + ([('name', '=', 'Sale')])`],
+      ['an unparenthesized combined domain', `${company} + [('name', '=', 'Sale')]`],
+      ['a joined string that may be client-only', "[('active', '=', True)] + [('id', 'in', allowed_ids)]"],
+      ['missing metadata', undefined],
+      ['malformed metadata', false],
+    ])('refuses %s on Odoo 19 but not on 18', async (_label, fieldDomain) => {
+      const odoo19 = setup(19, fieldDomain);
+      await expect(odoo19.run([odoo19.visible])).rejects.toMatchObject({ code: 'EXACT_VISIBILITY' });
+      expect(odoo19.store.mutations).toHaveLength(0);
+      const odoo18 = setup(18, fieldDomain);
+      expect((await odoo18.run([odoo18.visible])).operations).toEqual([]);
+    });
+    it('names the targets outside the domain', async () => {
+      const { outside, run } = setup(19, literal);
+      await expect(run([])).rejects.toThrow(new RegExp(`cannot rule out 1 of them: IDs ${outside}$`));
+    });
+    it.each([
+      ['no domain', []],
+      ['a client-only string', "[('name', '=', 'A+B')]"],
+      ['a client-only expression', "[('id', 'in', allowed_ids + [1])]"],
+      ['a client-only concatenation', "[('active','=',True)]+[('id','in',allowed_ids)]"],
+      ['a company domain alone', `(company_id and ${company} or ${company}) + ([])`],
+      ['an unparenthesized company domain alone', `${company} + []`],
+      ['a company domain with an always-true domain', `(company_id and ${company} or ${company}) + ([(1, '=', 1)])`],
+    ])('accepts %s on Odoo 19', async (_label, fieldDomain) => {
+      const { visible, run } = setup(19, fieldDomain);
+      expect((await run([visible])).operations).toEqual([]);
+    });
+    it('accepts a server domain that every unseen target matches', async () => {
+      const { store, visible, outside, run } = setup(19, literal);
+      store.data.x.find(row => row.id === outside)!.name = 'Sale';
+      expect((await run([visible])).operations).toEqual([]);
+    });
+    it('needs no domain when every target is already linked', async () => {
+      const { store, visible, outside, run } = setup(19, undefined);
+      const root = store.data.x.find(row => (row.items as number[]).length)!;
+      root.items = [visible, outside, root.id];
+      expect((await run([visible, outside, root.id as number])).operations).toEqual([]);
+    });
+  });
+  it('plans the same for any user with the same companies and refuses a user with others', async () => {
+    const { store, companies, context } = scopedStore();
+    const target = store.seed('x', {});
+    store.seed('x', { items: [target] }, 'scope.root');
+    const property = companyValues([{ company: companies[1], value: target }]);
+    const both = [resource('x', 'scope.root', { items: exact([target]), property })];
+    const reviewed = await plan(both, store.connection(), { context });
+    const valuesOnly = await plan([resource('x', 'scope.root', { property })], store.connection(), { context });
+    const other = (store.uid = store.seed('res.users', { company_ids: companies }));
+    expect((await plan(both, store.connection(), { context })).digest).toBe(reviewed.digest);
+    store.data['res.users'].find(row => row.id === other)!.company_ids = [...companies, store.seed('res.company', { name: 'Company D' })];
+    await expect(apply(valuesOnly, store.connection())).rejects.toMatchObject({ code: 'STALE_PLAN' });
+    expect(store.mutations).toHaveLength(0);
+  });
   it('accepts only supported company rules and refuses stale authorization/rules', async () => {
     const { store, companies, context } = scopedStore();
     const target = store.seed('x', {});

@@ -110,10 +110,10 @@ describe('plan reports', () => {
     expect(html).not.toMatch(/(src|href)=/);
   });
 
-  it('escapes hostile uid and operation id values from a parsed JSON plan', async () => {
+  it('escapes hostile target and operation id values from a parsed JSON plan', async () => {
     const p = JSON.parse(JSON.stringify(await reviewed())) as Plan;
     const hostile = '<img src=x onerror=alert(1)>';
-    (p.target as { uid: unknown }).uid = hostile;
+    p.target.database = hostile;
     (p.operations[0] as { id: unknown }).id = hostile;
     const html = renderPlanHtml(p);
     expect(html).not.toContain('<img');

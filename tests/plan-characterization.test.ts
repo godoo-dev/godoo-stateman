@@ -102,17 +102,17 @@ const cases: Record<string, () => Promise<unknown>> = {
   },
   'receipt for another connection': async () =>
     plan([resource('x', 'c.a', { name: 'A' })], new FakeClient().connection(), {
-      recovery: [{ version: 1, target: { url: 'http://other.test/', database: 'other', uid: 1 }, externalId: 'c.a', model: 'x', state: 'pending' }],
+      recovery: [{ version: 1, target: { url: 'http://other.test/', database: 'other' }, externalId: 'c.a', model: 'x', state: 'pending' }],
     } as PlanOptions),
   'duplicate receipts': async () => {
-    const target = { url: 'http://fake.test/', database: 'fixture', uid: 7 };
+    const target = { url: 'http://fake.test/', database: 'fixture' };
     const receipt = { version: 1, target, externalId: 'c.a', model: 'x', state: 'pending' };
     return plan([resource('x', 'c.a', { name: 'A' })], new FakeClient().connection(), { recovery: [receipt, receipt] } as PlanOptions);
   },
   'receipt conflicting with XML ID': async () => {
     const client = new FakeClient();
     const id = client.seed('x', { name: 'A' }, 'c.a');
-    const target = { url: 'http://fake.test/', database: 'fixture', uid: 7 };
+    const target = { url: 'http://fake.test/', database: 'fixture' };
     return plan([resource('x', 'c.a', { name: 'A' })], client.connection(), {
       recovery: [{ version: 1, target, externalId: 'c.a', model: 'x', state: 'complete', id: id + 100 }],
     } as PlanOptions);
@@ -214,7 +214,7 @@ const ordered: Record<string, () => Promise<unknown>> = {
   'system field and wrong relation model': async () =>
     plan([resource('x', 'c.a', { create_uid: 1, parent_id: lookup('project.project', { name: 'P' }) })], new FakeClient().connection()),
   'receipt collision and missing dependency': async () => {
-    const target = { url: 'http://fake.test/', database: 'fixture', uid: 7 };
+    const target = { url: 'http://fake.test/', database: 'fixture' };
     const receipt = { version: 1, target, externalId: 'c.a', model: 'x', state: 'pending' };
     const input = await rendered([resource('x', 'c.a', { name: 'A' })]);
     input.resources[0].values.parent_id = { __type: 'resourceRef', externalId: 'c.missing' };

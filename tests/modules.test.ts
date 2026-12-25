@@ -62,6 +62,8 @@ describe('explicit addon stages', () => {
     const preview = await planModules(s.adapter, [{ name: 'extra', action: 'install' }]);
     expect(s.calls).toEqual([]);
     expect(preview.prerequisites.modules).toHaveLength(2);
+    // The preview targets the URL and database; another user applies it.
+    s.setUid(3);
     const result = await applyModules(preview, s.adapter);
     expect(result).toMatchObject({ ok: true, requiresReplan: true });
     expect(s.calls).toEqual(['install:extra', 'invalidate']);
@@ -73,9 +75,11 @@ describe('explicit addon stages', () => {
     s.states.set('extra', 'installed');
     await expect(applyModules(preview, s.adapter)).rejects.toThrow('fresh preview');
     s.states.set('extra', 'uninstalled');
-    s.setUid(3);
+    const identity = s.adapter.identity;
+    s.adapter.identity = async () => ({ ...(await identity()), database: 'other' });
     await expect(applyModules(preview, s.adapter)).rejects.toThrow('fresh preview');
-    s.setUid(2);
+    s.adapter.identity = identity;
+    await expect(applyModules({ ...preview, version: 1 } as never, s.adapter)).rejects.toMatchObject({ code: 'INVALID_MODULE_PLAN' });
     preview.requests[0].action = 'upgrade';
     await expect(applyModules(preview, s.adapter)).rejects.toThrow('changed after review');
     expect(s.calls).toEqual([]);

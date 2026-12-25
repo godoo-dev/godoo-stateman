@@ -41,7 +41,9 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
       context,
     })
   ).tax_ids;
-  assert.deepEqual(standardMetadata.context, { append_type_to_tax_name: true });
+  // Odoo 18 and 19 declare different display contexts; each must match its server exactly.
+  const displayContext = versionOptions.odooMajorVersions?.includes(19) ? { append_fields: ['type_tax_use', 'company_id'] } : { append_type_to_tax_name: true };
+  assert.deepEqual(standardMetadata.context, displayContext);
   assert.equal(standardMetadata.type, 'many2many');
   assert.equal(standardMetadata.relation, 'account.tax');
   assert.equal(standardMetadata.store, true);
@@ -54,14 +56,14 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
   ];
   const names = async extra =>
     (await client.searchRead('account.tax', [['id', '=', taxA]], { fields: ['name', 'display_name'], context: { ...context, ...extra } }))[0];
-  const plain = await names({ append_type_to_tax_name: false }),
-    display = await names({ append_type_to_tax_name: true });
+  const plain = await names({}),
+    display = await names(displayContext);
   assert.equal(plain.name, display.name);
   assert.equal(plain.id, display.id);
   assert.notEqual(plain.display_name, display.display_name);
-  await client.write('account.account', [standardAccount], { tax_ids: [[4, taxA, 0]] }, { ...context, append_type_to_tax_name: true });
+  await client.write('account.account', [standardAccount], { tax_ids: [[4, taxA, 0]] }, { ...context, ...displayContext });
   assert.deepEqual((await client.searchRead('account.account', [['id', '=', standardAccount]], { fields: ['tax_ids'], context }))[0].tax_ids, [taxA]);
-  await client.write('account.account', [standardAccount], { tax_ids: [[3, taxA, 0]] }, { ...context, append_type_to_tax_name: true });
+  await client.write('account.account', [standardAccount], { tax_ids: [[3, taxA, 0]] }, { ...context, ...displayContext });
   const standardUnrelated = await client.create(
     'account.account',
     { ...accountValues('Stateman unrelated account', 'SM2002', companyB), tax_ids: [[4, taxB, 0]] },
@@ -107,7 +109,7 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
     }),
   });
   const freshStandard = await plan(standardDefinitions([]), connection, scope);
-  for (const rejected of [{ append_type_to_tax_name: false }, { append_type_to_tax_name: true, active_test: false }, { allowed_company_ids: companies }]) {
+  for (const rejected of [{ append_type_to_tax_name: false }, { ...displayContext, active_test: false }, { allowed_company_ids: companies }]) {
     const altered = metadataConnection(field => {
       field.context = rejected;
     });
@@ -179,6 +181,24 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
   let journalOpen = true;
   const desired = taxes => [resource('product.template', 'stateman_scope.service', { name: 'Stateman shared service', type: 'service', taxes_id: taxes })];
   try {
+    if (versionOptions.odooMajorVersions?.includes(19)) {
+      // The default chart's other taxes could be linked without Odoo 19 showing it.
+      await assert.rejects(
+        plan(desired(exact([taxA, taxB])), connection, scope),
+        error => error.code === 'EXACT_VISIBILITY' && error.message.includes("outside the field's domain"),
+      );
+      // Delete them from this disposable database so the set becomes provable.
+      // Archiving is not enough: planning also audits archived targets.
+      const others = await client.searchRead('account.tax', [['type_tax_use', '!=', 'sale']], {
+        fields: [],
+        context: { ...context, active_test: false },
+      });
+      assert.ok(others.length);
+      await client.unlink(
+        'account.tax',
+        others.map(row => row.id),
+      );
+    }
     const initial = await apply(await plan(desired(exact([taxA, taxB])), connection, { ...scope, recovery: journal.receipts }), connection, { journal });
     assert.equal(initial.ok, true, JSON.stringify(initial));
     const product = initial.drift.bindings['stateman_scope.service'];
@@ -369,7 +389,8 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
           { fields: [], context },
         )
       ).map(row => row.id),
-      [batchProducts[11]],
+      // Odoo 19 applies the field's own domain to this search too, so the link stays invisible.
+      versionOptions.odooMajorVersions?.includes(19) ? [] : [batchProducts[11]],
     );
     await client.write('product.template', [batchProducts[11]], { taxes_id: [[3, hiddenBatchTax, 0]] }, context);
     await client.unlink('account.tax', [hiddenBatchTax]);
@@ -402,13 +423,14 @@ export async function scopedOdoo({ client, connection, root, url, database, vers
       ],
       { fields: ['res_id'] },
     );
+    const userFields = await client.call('res.users', 'fields_get', [], { attributes: ['type'] });
     await client.create('res.users', {
       name: 'Stateman restricted',
       login: 'stateman_restricted',
       password: 'stateman_disposable',
       company_id: companyA,
       company_ids: [[6, 0, [companyA]]],
-      groups_id: [[6, 0, [internal.res_id]]],
+      [userFields.group_ids ? 'group_ids' : 'groups_id']: [[6, 0, [internal.res_id]]],
     });
     const restricted = new OdooClient({ url, database, username: 'stateman_restricted', password: 'stateman_disposable' });
     await restricted.authenticate();

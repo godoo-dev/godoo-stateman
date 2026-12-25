@@ -3,7 +3,7 @@ import type { Inspection, InspectedResource } from './inspect.js';
 import { isLookupRef, isResourceRef } from './dsl/types.js';
 import { assertId, copy, digest, domain, fail, identity, record, xmlid } from './state-utils.js';
 import { StateError } from './state-types.js';
-import type { ConnectionIdentity, FieldMetadata, Observation, Row, Schema, StateConnection, StoredPlanOptions } from './state-types.js';
+import type { FieldMetadata, Observation, PlanTarget, Row, Schema, StateConnection, StoredPlanOptions } from './state-types.js';
 
 const schemaAttributes = [
   'type',
@@ -29,7 +29,9 @@ export interface PlanContext {
   diagnostics: string[];
   all: Map<string, InspectedResource>;
   selected: Set<string>;
-  target: ConnectionIdentity;
+  target: PlanTarget;
+  /** The authenticated user. Read for its companies; never recorded in the plan. */
+  uid: number;
   major: number;
   schema: Schema;
   identities: Map<string, Row | undefined>;
@@ -37,6 +39,8 @@ export interface PlanContext {
   authorizedCompanies?: number[];
   fields(model: string): Promise<Record<string, FieldMetadata>>;
   search(model: string, criteria: unknown[], names: string[], limit?: number, extraContext?: Row): Promise<Row[]>;
+  /** The authenticated user's own row with `company_ids`, read once per plan. */
+  ownUser(): Promise<Row[]>;
   imd(id: string): Promise<Row | undefined>;
   validateDomain(model: string, criteria: unknown[]): Promise<void>;
   resolveValue(value: unknown, expectedModel?: string, valueContext?: Row): Promise<unknown>;
@@ -44,7 +48,7 @@ export interface PlanContext {
 
 export type PlanContextBase = Pick<
   PlanContext,
-  'connection' | 'complete' | 'stored' | 'context' | 'observations' | 'diagnostics' | 'all' | 'selected' | 'target' | 'major'
+  'connection' | 'complete' | 'stored' | 'context' | 'observations' | 'diagnostics' | 'all' | 'selected' | 'target' | 'uid' | 'major'
 >;
 
 export function createPlanContext(base: PlanContextBase): PlanContext {
@@ -53,6 +57,10 @@ export function createPlanContext(base: PlanContextBase): PlanContext {
   // Lifetime is exactly one plan, including in-flight reads. Apply's independent
   // revalidation/final drift therefore never reuse a previous plan's evidence.
   const searches = new Map<string, Promise<Row[]>>();
+  // Planning repeats the same lookup for every resource, field and company. The
+  // plain JSON of the arguments finds those repeats without normalizing and hashing
+  // the query again; other spellings of a query still meet in `searches`.
+  const repeated = new Map<string, Promise<Row[]>>();
   ctx.fields = async model => {
     if (ctx.schema[model]) return ctx.schema[model];
     let pending = schemaReads.get(model);
@@ -63,24 +71,28 @@ export function createPlanContext(base: PlanContextBase): PlanContext {
     return pending;
   };
   ctx.search = async (model, criteria, names, limit, extraContext) => {
-    const query = copy({
-      model,
-      domain: criteria,
-      fields: [...new Set(['id', ...names])].sort(),
-      limit,
-      order: 'id',
-      context: { ...ctx.context, ...extraContext },
-    });
-    const key = digest(query);
-    let pending = searches.get(key);
+    const call = JSON.stringify([model, criteria, names, limit, extraContext]);
+    let pending = repeated.get(call);
     if (!pending) {
-      pending = runSearch(ctx, query, key);
+      const query = copy({
+        model,
+        domain: criteria,
+        fields: [...new Set(['id', ...names])].sort(),
+        limit,
+        order: 'id',
+        context: { ...ctx.context, ...extraContext },
+      });
+      const key = digest(query);
+      pending = searches.get(key) ?? runSearch(ctx, query, rows => ({ kind: 'search', key, value: { query: copy(query), rows } }));
       searches.set(key, pending);
+      repeated.set(call, pending);
     }
     // Membership audits may extend their local arrays. No caller owns cached
     // rows or the immutable observation used for stale-plan comparison.
     return copy(await pending);
   };
+  let ownUser: Promise<Row[]> | undefined;
+  ctx.ownUser = async () => copy(await (ownUser ??= readOwnUser(ctx)));
   ctx.imd = async id => {
     if (ctx.identities.has(id)) return ctx.identities.get(id);
     const { module, name } = xmlid(id);
@@ -122,7 +134,7 @@ async function readFields(ctx: PlanContext, model: string): Promise<Record<strin
 }
 
 type Query = { model: string; domain: unknown[]; fields: string[]; limit?: number; order: string; context: Row };
-async function runSearch(ctx: PlanContext, query: Query, key: string): Promise<Row[]> {
+async function runSearch(ctx: PlanContext, query: Query, observe: (rows: Row[]) => Observation): Promise<Row[]> {
   const rows = await ctx.connection.client.searchRead(query.model, query.domain, {
     fields: query.fields,
     limit: query.limit,
@@ -132,8 +144,14 @@ async function runSearch(ctx: PlanContext, query: Query, key: string): Promise<R
   if (!Array.isArray(rows) || rows.some(row => !record(row))) fail('INVALID_READ', `Invalid search_read result for ${query.model}`);
   for (const row of rows) assertId(row.id, query.model);
   const result = copy(rows).sort((a, b) => Number(a.id) - Number(b.id));
-  ctx.observations.push({ kind: 'search', key, value: { query: copy(query), rows: result } });
+  ctx.observations.push(observe(result));
   return result;
+}
+// Recorded without the user's ID: a plan targets a database, and any user who
+// observes the same state makes the same plan.
+function readOwnUser(ctx: PlanContext): Promise<Row[]> {
+  const query = copy({ model: 'res.users', domain: [['id', '=', ctx.uid]], fields: ['company_ids', 'id'], order: 'id', context: ctx.context });
+  return runSearch(ctx, query, rows => ({ kind: 'user', key: 'company_ids', value: rows.map(row => row.company_ids) }));
 }
 
 async function validatePath(ctx: PlanContext, model: string, path: string): Promise<void> {
@@ -278,7 +296,7 @@ export async function companyContext(ctx: PlanContext, company: unknown): Promis
   return { companyId, context: { ...ctx.context, allowed_company_ids: [companyId, ...visible.filter(id => id !== companyId)] } };
 }
 async function authorizedCompanies(ctx: PlanContext): Promise<number[]> {
-  ctx.authorizedCompanies ??= parseAuthorizedCompanies(await ctx.search('res.users', [['id', '=', ctx.target.uid]], ['company_ids']));
+  ctx.authorizedCompanies ??= parseAuthorizedCompanies(await ctx.ownUser());
   return ctx.authorizedCompanies;
 }
 

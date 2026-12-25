@@ -13,6 +13,7 @@ const stringTypes = new Set(['char', 'text', 'html', 'date', 'datetime', 'binary
 export const companyValueTypes = ['many2one', 'char', 'text', 'html', 'boolean', 'integer', 'float', 'monetary', 'selection', 'date', 'datetime'];
 const scalarTypes = new Set(['boolean', 'integer', 'float', 'monetary', ...stringTypes]);
 
+// atlas: base/manual-field-create-and-write
 /** computedField() declares state='manual'; Odoo 18/19 report ir.model.fields.state as readonly. */
 function nativeReadonlyWrite(model: string, name: string, raw: unknown): boolean {
   return model === 'ir.model.fields' && name === 'state' && raw === 'manual';

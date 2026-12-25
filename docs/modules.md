@@ -36,7 +36,8 @@ row has `noupdate` set. Preview is limited to visible
 registered addon facts; it does not prove filesystem/external prerequisites or
 enumerate every internal upgrade effect.
 
-Preview is read-only. Apply checks the target and fresh visible preview before
+Preview is read-only and has format `version` 2. Apply checks the target (`url` and
+`database`) and fresh visible preview before
 dispatch, then calls only the explicitly selected install/upgrade methods. The
 client enforces fresh installed postconditions and bounded classified lock retry.
 Whenever its catalog revision changes, schema invalidation runs in `finally`,

@@ -10,9 +10,12 @@ export interface StateClient {
   write(model: string, ids: number | number[], values: Row, context?: Row): Promise<boolean>;
   unlink(model: string, ids: number | number[]): Promise<boolean>;
 }
-export interface ConnectionIdentity {
+/** The server and database that a plan and its recovery receipts belong to. */
+export interface PlanTarget {
   url: string;
   database: string;
+}
+export interface ConnectionIdentity extends PlanTarget {
   uid: number;
 }
 /** Compatible with the generic godoo-ts inspectModulePrerequisites result. */
@@ -72,7 +75,7 @@ export interface PlanOptions extends LoadOptions {
 }
 export interface StoredPlanOptions extends Omit<PlanOptions, 'contentRoot' | 'readFile'> {}
 export interface Observation {
-  kind: 'search' | 'schema' | 'addons' | 'server';
+  kind: 'search' | 'schema' | 'addons' | 'server' | 'user';
   key: string;
   value: unknown;
 }
@@ -93,8 +96,8 @@ export interface Mutation {
 }
 export interface Plan {
   kind: 'stateman-plan';
-  version: 1;
-  target: ConnectionIdentity;
+  version: 2;
+  target: PlanTarget;
   /** Complete rendered input, not a re-evaluated TS path. */
   input: Inspection;
   options: StoredPlanOptions;
@@ -109,7 +112,7 @@ export interface Plan {
 }
 export interface RecoveryReceipt {
   version: 1;
-  target: ConnectionIdentity;
+  target: PlanTarget;
   externalId: string;
   model: string;
   /** Digest of the reviewed create intent; useful to investigate uncertain RPCs. */

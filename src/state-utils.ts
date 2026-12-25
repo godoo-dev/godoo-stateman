@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isLookupRef, isResourceRef } from './dsl/types.js';
 import type { LookupDomain } from './dsl/types.js';
 import { StateError } from './state-types.js';
-import type { ConnectionIdentity, Row } from './state-types.js';
+import type { ConnectionIdentity, PlanTarget, Row } from './state-types.js';
 
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -30,7 +30,7 @@ export function xmlid(value: string): { module: string; name: string } {
   const dot = value.indexOf('.');
   return { module: value.slice(0, dot), name: value.slice(dot + 1) };
 }
-export function identity(value: ConnectionIdentity): ConnectionIdentity {
+export function planTarget(value: PlanTarget): PlanTarget {
   const url = new URL(value.url);
   if (!['http:', 'https:'].includes(url.protocol)) fail('INVALID_TARGET', 'Connection needs an HTTP(S) URL');
   url.username = '';
@@ -39,8 +39,12 @@ export function identity(value: ConnectionIdentity): ConnectionIdentity {
   url.hash = '';
   url.pathname = url.pathname.replace(/\/+$/, '');
   if (!value.database || typeof value.database !== 'string') fail('INVALID_TARGET', 'Connection database is required');
+  return { url: url.toString().replace(/\/$/, ''), database: value.database };
+}
+export function identity(value: ConnectionIdentity): ConnectionIdentity {
+  const target = planTarget(value);
   assertId(value.uid, 'Authenticated user');
-  return { url: url.toString().replace(/\/$/, ''), database: value.database, uid: value.uid };
+  return { ...target, uid: value.uid };
 }
 export function domain(value: LookupDomain): unknown[] {
   if (!value || typeof value !== 'object') fail('INVALID_LOOKUP', 'Lookup needs an explicit domain');

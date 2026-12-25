@@ -64,11 +64,15 @@ Instances accept either `company` or `companies`. Multi-company membership uses
 companies with the user's allowed companies. This does not elevate privileges or
 perform intercompany elimination. Supply an explicit reporting currency when the selected companies use different currencies.
 
+<!-- atlas: oca/mis-builder-dev-query-scope -->
+
 Generic queries receive their date and configured company filters, but do not
 inherit `targetMove` or analytic filters. Their results are flat search_read values.
 JSON query fields cannot use numeric aggregation. Expressions/domains remain
 opaque strings with explicit resource dependencies. Literal domain builders avoid
 AEP bracket parsing traps; raw native strings remain an escape hatch.
+
+<!-- atlas: oca/mis-builder-sum-columns -->
 
 Relative YTD starts January 1 and ends at the selected period end, not necessarily
 the pivot date. Fiscal YTD uses explicit dates/ranges. Sum and comparison operands
@@ -108,7 +112,11 @@ form creates `<kpi-id>.expression.value`; an explicit expression can choose its
 stable key. Multi-expression KPIs use `expressions: { debit: '...', credit: '...' }`
 with matching `subKpis: [mis.subKpi('debit', { name: 'debit', label: 'Debit',
 sequence: 10 }), ...]`. Each expression is its own resource and may use the explicit
-`mis.expression` form for adoption. Subreports use
+`mis.expression` form for adoption.
+
+<!-- atlas: oca/mis-builder-dev-subreport-kpis -->
+
+Subreports use
 `mis.subreport('benchmark', { name: 'benchmark', report: otherTemplate })` and
 expressions such as `benchmark.target`, with explicit `dependsOn`.
 

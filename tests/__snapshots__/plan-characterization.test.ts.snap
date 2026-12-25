@@ -508,7 +508,7 @@ exports[`plan() output characterization > creates a parent with declared childre
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "e773198a2d121e78d518d84000b651313151e27da2eeaf4bfdee5715c5d15320",
+    "digest": "bb76711c8078234d5a744e130d329afc41ac3bc2bd0f55334854a666a11d0925",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -952,10 +952,9 @@ exports[`plan() output characterization > creates a parent with declared childre
     },
     "target": {
       "database": "fixture",
-      "uid": 7,
       "url": "http://fake.test",
     },
-    "version": 1,
+    "version": 2,
   },
 }
 `;
@@ -990,7 +989,7 @@ exports[`plan() output characterization > plans company values, exact membership
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "6411bcfb418b313a2c1b8a5aafd2f3d2a9ff4935a5ed2116d9e5f4087e94fa97",
+    "digest": "1689e4d6d442d0f5a4967e7f05efe892cd602f30a644ad42631dfd0a2ad3a925",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -1613,44 +1612,6 @@ exports[`plan() output characterization > plans company values, exact membership
         },
       },
       {
-        "key": "ebb96911fc71d1b0d3ca3f482a05a755b7bf631fa5d7245b8a02cf8f38a1946c",
-        "kind": "search",
-        "value": {
-          "query": {
-            "context": {
-              "active_test": false,
-              "allowed_company_ids": [
-                1,
-                2,
-              ],
-              "lang": false,
-            },
-            "domain": [
-              [
-                "id",
-                "=",
-                3,
-              ],
-            ],
-            "fields": [
-              "company_ids",
-              "id",
-            ],
-            "model": "res.users",
-            "order": "id",
-          },
-          "rows": [
-            {
-              "company_ids": [
-                1,
-                2,
-              ],
-              "id": 3,
-            },
-          ],
-        },
-      },
-      {
         "key": "f15eb621b12582153cd4cb2fc5774dccc6372e016fef72804e550c343566bcbd",
         "kind": "search",
         "value": {
@@ -1693,6 +1654,16 @@ exports[`plan() output characterization > plans company values, exact membership
         "value": {
           "version": "18.0",
         },
+      },
+      {
+        "key": "company_ids",
+        "kind": "user",
+        "value": [
+          [
+            1,
+            2,
+          ],
+        ],
       },
     ],
     "operations": [
@@ -2046,10 +2017,9 @@ exports[`plan() output characterization > plans company values, exact membership
     },
     "target": {
       "database": "fixture",
-      "uid": 3,
       "url": "http://fake.test",
     },
-    "version": 1,
+    "version": 2,
   },
 }
 `;
@@ -2086,7 +2056,7 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "2bf2215c56d4d58a29c833050d61663ae7eaa4e86db26ac66383b4db06913612",
+    "digest": "07e0c52c122d335fd387aff2b2c2b4a626c14261b129170182823e4a5032c15c",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -3008,10 +2978,9 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
     },
     "target": {
       "database": "fixture",
-      "uid": 7,
       "url": "http://fake.test",
     },
-    "version": 1,
+    "version": 2,
   },
 }
 `;

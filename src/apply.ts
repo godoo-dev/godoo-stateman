@@ -1,7 +1,7 @@
 import { documentSave } from '@godoo-dev/client';
 import { plan } from './plan.js';
 import { isResourceRef } from './dsl/types.js';
-import { assertId, copy, digest, equal, fail, identity, resolveRefs, xmlid } from './state-utils.js';
+import { assertId, copy, digest, equal, fail, planTarget, resolveRefs, xmlid } from './state-utils.js';
 import type { ApplyOptions, ApplyResult, Mutation, OperationResult, Plan, RecoveryReceipt, Row, StateConnection } from './state-types.js';
 
 /** Apply only the reviewed plan after fresh read-only validation. Each document save commits independently. */
@@ -21,7 +21,7 @@ export async function apply(reviewed: Plan, connection: StateConnection, options
 /** Offline integrity check of a saved plan: kind, version and digest. Not a freshness check. */
 export function verifyReviewedPlan(reviewed: unknown): asserts reviewed is Plan {
   const candidate = reviewed as Plan | undefined;
-  if (candidate?.kind !== 'stateman-plan' || candidate.version !== 1) fail('INVALID_PLAN', 'Apply requires a reviewed version-1 Stateman plan');
+  if (candidate?.kind !== 'stateman-plan' || candidate.version !== 2) fail('INVALID_PLAN', 'Apply requires a reviewed version-2 Stateman plan');
   const { digest: checksum, ...body } = candidate;
   if (digest(body) !== checksum) fail('PLAN_MODIFIED', 'Plan contents do not match the reviewed digest');
 }
@@ -98,7 +98,7 @@ class ApplyRun {
   }
 
   private async execute(operation: Mutation, attempt: { id: number | undefined; partial: boolean }): Promise<void> {
-    if (!equal(identity(await this.connection.identity()), this.original.target))
+    if (!equal(planTarget(await this.connection.identity()), this.original.target))
       fail('TARGET_CHANGED', 'Authenticated connection identity changed during apply');
     const values = this.resolvedValues(operation);
     if (operation.type === 'create') await this.create(operation, values, attempt);

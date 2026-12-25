@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Breaking:** plans and recovery receipts target a server `url` and `database`.
+  The authenticated user's `uid` is no longer part of the target, so it is not
+  compared between plan and apply or during apply. `Plan.target`,
+  `ModulePlan.target` and `RecoveryReceipt.target` are the new `PlanTarget`
+  (`{ url, database }`), `Observation.kind` adds `'user'`, and review reports no
+  longer print a uid.
+- **Breaking:** plan format `version` is 2. `apply` and `applyModules` refuse a
+  plan or addon preview saved by 0.4.3 or earlier with `INVALID_PLAN` or
+  `INVALID_MODULE_PLAN`; make it again. Recovery journals keep working.
+- `exact()` accepts `account.account.tax_ids` on Odoo 19, whose standard field
+  declares a different display context from Odoo 18. Planning refused it with
+  `EXACT_VISIBILITY`. Each version accepts only its own standard context.
+- **Behavior change on Odoo 19:** `exact()` refuses a field with `EXACT_VISIBILITY`
+  when visible targets in the company scope that are not already in the set fall
+  outside a domain the server applies, because Odoo 19 never shows whether they
+  are linked. Planning could report such a set as converged while hidden links
+  remained. This includes `product.template.taxes_id` when the scope has visible
+  purchase taxes. It also refuses unseen targets when the field description
+  joins several domains, because the server may apply one of them.
+  Odoo 18 is unchanged.
+- Planning uses up to half less CPU time on catalogs that repeat the same lookups
+  for many records, fields and companies. Plans, digests and RPC calls are unchanged.
+
 ## 0.4.3
 
 - `equivalentHtml` and planning accept both forms in which Odoo 18 stores an empty

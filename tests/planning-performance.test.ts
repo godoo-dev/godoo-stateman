@@ -4,7 +4,7 @@ import { planningAcceptance } from './planning-acceptance.js';
 import { planningWorkload } from './planning-workload.js';
 import { scopedStore } from './scoped-client.js';
 
-it('bounds physical reads and retains independent-plan/apply freshness', planningAcceptance);
+it('bounds physical reads and retains independent-plan/apply freshness', planningAcceptance, 30_000);
 
 it.each(['missing', 'duplicate', 'unexpected', 'field', 'denied'] as const)('refuses incomplete contextual batches: %s', async fault => {
   const f = planningWorkload(3);

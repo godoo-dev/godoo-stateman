@@ -134,7 +134,8 @@ earlier planner revisions: fresh schema observations now include `selection`.
 
 ## Planning and prerequisites
 
-`Plan` contains `target`, complete `input`/`options`, selected `resources`, resource
+`Plan` has format `version` 2 and contains `target` (the server `url` and `database`),
+complete `input`/`options`, selected `resources`, resource
 `order`, concrete existing `bindings`, fresh `schema`, read `observations`, concrete
 `operations`, diagnostics and a SHA-256 `digest`. Newly created targets remain named
 symbolic references until their earlier create commits. Operations never use an
@@ -296,10 +297,10 @@ fresh plan after apply does.
 
 Apply checks the saved digest, re-plans the complete saved intent and compares
 all observations/operations against the reviewed plan before writing. Changed
-schema, bindings, lookup results, record values, server version or connection
+schema, bindings, lookup results, record values, server version or target
 require a new reviewed plan. The initial check cannot exclude concurrent writers
-or provide a whole-run transaction. Each mutation also checks current connection
-identity. XML-ID registration rechecks for a concurrent identity collision.
+or provide a whole-run transaction. Each mutation also checks the connection's
+`url` and `database`. XML-ID registration rechecks for a concurrent identity collision.
 
 <!-- atlas: base/web-document-read-save -->
 
@@ -346,8 +347,8 @@ confirms dependency readiness. Server-action code is configuration only.
 ## Recovery journal
 
 Creates require `journal.save(RecoveryReceipt)`. The caller must durably persist
-before resolving each save. Receipts are keyed by connection/XML ID and include
-model, target, reviewed create intent digest, state and optional record ID.
+before resolving each save. Receipts are keyed by target (`url` and `database`) and
+XML ID and include model, reviewed create intent digest, state and optional record ID.
 
 1. `pending` is saved before the create RPC. A crash/timeout may leave its outcome
    uncertain; retry blocks until investigated.
@@ -427,13 +428,17 @@ Ordinary lists remain additive and `exact([])` declares an empty owned set.
 
 <!-- atlas: modules/accounting-tax-type-name-context -->
 
-Odoo 18's standard
-`account.account.tax_ids` field may declare exactly
-`{ append_type_to_tax_name: true }` targeting `account.tax`. This display-label
-context is supported for `exact([])` and nonempty sets with the same company,
-rule, domain, hidden-link and stale-plan checks. It is not a general context
-allowlist: other fields/models, values and mixed keys remain refused. Custom
-server overrides require instance-specific verification.
+The standard `account.account.tax_ids` field, targeting `account.tax`, may declare
+exactly the context its Odoo version ships:
+
+- Odoo 18: `{ append_type_to_tax_name: true }`
+- Odoo 19: `{ append_fields: ['type_tax_use', 'company_id'] }`
+
+This display-label context is supported for `exact([])` and nonempty sets with the
+same company, rule, domain, hidden-link and stale-plan checks. It is not a general
+context allowlist: other fields/models, values, mixed keys and the other version's
+context remain refused. Custom server overrides require instance-specific
+verification.
 
 <!-- atlas: base/multi-company-allowed-company-ids -->
 
@@ -493,7 +498,20 @@ the concrete target IDs. Odoo 18 can omit hidden links from the cached set
 it uses to compute removals, so an unlink command may leave them in place.
 Stateman supports visible product sale-tax sets. Operators must investigate
 links hidden by a domain separately.
-Larger target universes fail before writes. These Odoo 18 checks establish the
+
+On Odoo 19 those searches apply the field's own domain too, so nothing shows whether
+a target outside it is linked. There `exact()` refuses with `EXACT_VISIBILITY` while
+any visible target in the company scope that is not already in the set falls
+outside a domain the server applies. For example, `product.template.taxes_id` is
+limited to sale taxes, so `exact()` on it is refused on Odoo 19 when the scope has
+visible purchase taxes, archived ones included, as with a standard chart of
+accounts. With any unseen target, it also refuses when the field description lacks
+domain metadata, or its domain is a string that joins parts with ` + ` and does not end in an empty
+or always-true domain. Odoo describes company-checked fields that way, and the
+last part may be applied by the server.
+Ordinary additive lists are unaffected.
+
+Larger target universes fail before writes. These checks establish the
 supported standard ORM scope, not completeness for custom model/search overrides.
 The reviewed observations include the audit universe and rules, so changes to
 these also require a fresh plan.

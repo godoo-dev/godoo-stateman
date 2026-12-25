@@ -140,7 +140,7 @@ export function renderPlanMarkdown(plan: Plan): string {
   const lines = [
     '# Stateman plan',
     '',
-    `- Target: ${md(plan.target.url)} / ${md(plan.target.database)} (uid ${md(String(plan.target.uid))})`,
+    `- Target: ${md(plan.target.url)} / ${md(plan.target.database)}`,
     `- Digest: \`${plan.digest.replace(/`/g, '')}\``,
     `- Operations: ${plan.operations.length}${
       summary(plan).length
@@ -193,7 +193,7 @@ th{background:var(--head)}code{font-family:ui-monospace,monospace;word-break:bre
 export function renderPlanHtml(plan: Plan): string {
   const body: string[] = [
     '<h1>Stateman plan</h1>',
-    `<p>Target: <code>${html(plan.target.url)}</code> / <code>${html(plan.target.database)}</code> (uid ${html(String(plan.target.uid))})</p>`,
+    `<p>Target: <code>${html(plan.target.url)}</code> / <code>${html(plan.target.database)}</code></p>`,
     `<p>Digest: <code>${html(plan.digest)}</code></p>`,
     `<p>Operations: ${plan.operations.length}${
       summary(plan).length

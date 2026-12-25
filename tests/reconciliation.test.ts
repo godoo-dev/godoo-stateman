@@ -259,7 +259,7 @@ describe('identity, adoption and ownership', () => {
 });
 
 describe('stale plans and recoverable partial RPCs', () => {
-  it('rejects modified/stale target, state and schema before writes', async () => {
+  it('rejects modified, earlier-format and stale plans before writes', async () => {
     const client = new FakeClient();
     client.seed('x', { name: 'Before' }, 'fixture.x');
     const reviewed = await plan([resource('x', 'fixture.x', { name: 'After' })], client.connection());
@@ -269,12 +269,39 @@ describe('stale plans and recoverable partial RPCs', () => {
     client.data.x[0].name = 'Changed';
     await expect(apply(reviewed, client.connection())).rejects.toMatchObject({ code: 'STALE_PLAN' });
     client.data.x[0].name = 'Before';
-    client.uid = 8;
-    await expect(apply(reviewed, client.connection())).rejects.toMatchObject({ code: 'STALE_PLAN' });
-    client.uid = 7;
+    await expect(apply({ ...reviewed, version: 1 } as never, client.connection())).rejects.toMatchObject({ code: 'INVALID_PLAN' });
     client.schema.x.name.required = true;
     await expect(apply(reviewed, client.connection())).rejects.toMatchObject({ code: 'STALE_PLAN' });
     expect(client.mutations).toEqual([]);
+  });
+  it('targets the URL and database, whichever user plans, applies or recovers', async () => {
+    const client = new FakeClient(),
+      sink = journal(client);
+    const resources = [resource('x', 'fixture.a', { name: 'A' })];
+    const reviewed = await plan(resources, client.connection());
+    expect(reviewed.target).toEqual({ url: 'http://fake.test', database: 'fixture' });
+    client.uid = 8;
+    expect((await apply(reviewed, client.connection(), { journal: sink })).ok).toBe(true);
+    client.uid = 9;
+    // A receipt saved by an earlier version still names a user.
+    const recovery = [...sink.receipts.values()].map(receipt => ({ ...receipt, target: { ...receipt.target, uid: 7 } }));
+    expect((await drift(resources, client.connection(), { recovery })).converged).toBe(true);
+  });
+  it.each([{ url: 'http://other.test' }, { database: 'other' }])('stops when the connection moves to %o during apply', async moved => {
+    const client = new FakeClient(),
+      sink = journal(client);
+    const reviewed = await plan([resource('x', 'fixture.a', {}), resource('x', 'fixture.b', {})], client.connection());
+    let target = {};
+    client.failure = (_method, model) => {
+      if (model === 'ir.model.data') target = moved;
+      return undefined;
+    };
+    const connection = { ...client.connection(), identity: async () => ({ url: 'http://fake.test', database: 'fixture', uid: 7, ...target }) };
+    const result = await apply(reviewed, connection, { journal: sink });
+    expect(result.results.map(entry => [entry.status, (entry.error as { code?: string } | undefined)?.code])).toEqual([
+      ['committed', undefined],
+      ['failed', 'TARGET_CHANGED'],
+    ]);
   });
   it('retains safety errors and reports skipped work, failed writes and suppressed cron activation', async () => {
     const client = new FakeClient(),

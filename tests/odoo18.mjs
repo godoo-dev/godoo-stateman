@@ -66,6 +66,28 @@ try {
 } finally {
   await journal.close();
 }
+// A second administrator of this disposable database plans; the first applies.
+const userFields = await client.call('res.users', 'fields_get', [], { attributes: ['type'] });
+const groupField = userFields.group_ids ? 'group_ids' : 'groups_id';
+const [admin] = await client.searchRead('res.users', [['id', '=', client.getSession().uid]], { fields: [groupField] });
+await client.create('res.users', {
+  name: 'Stateman second',
+  login: 'stateman_second',
+  password: 'stateman_disposable',
+  [groupField]: [[6, 0, admin[groupField]]],
+});
+const secondClient = new OdooClient({ url, database, username: 'stateman_second', password: 'stateman_disposable' });
+await secondClient.authenticate();
+const second = createConnection(secondClient, { url });
+const sharedJournal = await openRecoveryJournal(join(root, 'shared-recovery.json'));
+try {
+  const shared = [resource('res.partner', 'stateman_ci.shared_partner', { name: 'Shared CI partner' })];
+  const options = () => ({ ...versionOptions, recovery: sharedJournal.receipts });
+  assert.equal((await apply(await plan(shared, second, options()), connection, { journal: sharedJournal })).ok, true);
+  assert.equal((await drift(shared, second, options())).converged, true);
+} finally {
+  await sharedJournal.close();
+}
 const fixture = createFixture(await inspectResources([resource('res.partner', 'stateman_ci.fixture', { name: 'Portable fixture' })]), {
   namespaces: ['stateman_ci'],
 });
@@ -294,6 +316,7 @@ console.log(
       'installed API create/durable receipt/no-op/update',
       'actual drift and stale refusal without writes',
       'fresh convergence',
+      'plan by a second user applied by the first, then drift by the second with the shared journal',
       'portable fixture roundtrip/seed/repeat committed0',
       'mail.template HTML/text active+inactive-en_US source/three-language exact reads/convergence/update/repeat committed0/content negatives',
       'installed CLI plan/apply/fresh drift',

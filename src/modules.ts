@@ -1,5 +1,5 @@
-import type { AddonInspection, ConnectionIdentity, Row } from './state-types.js';
-import { copy, digest, equal, fail, identity } from './state-utils.js';
+import type { AddonInspection, ConnectionIdentity, PlanTarget, Row } from './state-types.js';
+import { copy, digest, equal, fail, planTarget } from './state-utils.js';
 
 export interface ModuleRequest {
   name: string;
@@ -32,8 +32,8 @@ export interface ModuleStageConnection {
 }
 export interface ModulePlan {
   kind: 'stateman-module-plan';
-  version: 1;
-  target: ConnectionIdentity;
+  version: 2;
+  target: PlanTarget;
   requests: ModuleRequest[];
   prerequisites: ModulePrerequisites;
   options: ModuleStageOptions;
@@ -60,7 +60,7 @@ export async function planModules(
     seen.add(request.name);
   }
   const ordered = copy([...requests]).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const target = identity(await connection.identity());
+  const target = planTarget(await connection.identity());
   const prerequisites = await connection.modules.inspectPrerequisites(
     ordered.map(request => request.name),
     { context: options.context },
@@ -79,7 +79,7 @@ export async function planModules(
   }
   const body: Omit<ModulePlan, 'digest'> = {
     kind: 'stateman-module-plan',
-    version: 1,
+    version: 2,
     target,
     requests: ordered,
     prerequisites: copy(prerequisites),
@@ -90,7 +90,7 @@ export async function planModules(
 }
 
 export async function applyModules(reviewed: ModulePlan, connection: ModuleStageConnection): Promise<ModuleStageResult> {
-  if (reviewed?.kind !== 'stateman-module-plan' || reviewed.version !== 1) fail('INVALID_MODULE_PLAN', 'Apply needs a reviewed addon plan');
+  if (reviewed?.kind !== 'stateman-module-plan' || reviewed.version !== 2) fail('INVALID_MODULE_PLAN', 'Apply needs a reviewed version-2 addon plan');
   const { digest: checksum, ...body } = reviewed;
   if (digest(body) !== checksum) fail('PLAN_MODIFIED', 'Addon plan changed after review');
   const original = copy(reviewed);
@@ -107,7 +107,7 @@ export async function applyModules(reviewed: ModulePlan, connection: ModuleStage
     const revision = connection.modules.catalogRevision;
     const result: ModuleStageResult['results'][number] = { request, status: 'committed' };
     try {
-      if (!equal(identity(await connection.identity()), original.target)) fail('TARGET_CHANGED', 'Authenticated target changed during addon stage');
+      if (!equal(planTarget(await connection.identity()), original.target)) fail('TARGET_CHANGED', 'Authenticated target changed during addon stage');
       result.result = await (request.action === 'install'
         ? connection.modules.installModule(request.name, original.options)
         : connection.modules.upgradeModule(request.name, original.options));

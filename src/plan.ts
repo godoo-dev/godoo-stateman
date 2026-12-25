@@ -2,9 +2,9 @@ import { inspectResources, loadResources } from './inspect.js';
 import type { Inspection, InspectedResource } from './inspect.js';
 import { isLookupRef } from './dsl/types.js';
 import { isCompanyValues, isExact } from './dsl/scoped-values.js';
-import { validateExactScope } from './relation-scope.js';
+import { refuseUnprovableLinks, validateExactScope } from './relation-scope.js';
 import { companyValuesIssue, fieldValueIssue } from './field-validation.js';
-import { assertId, copy, digest, domain, equal, fail, identity, record, sortGraph, walkRefs, xmlid } from './state-utils.js';
+import { assertId, copy, digest, domain, equal, fail, identity, planTarget, record, sortGraph, walkRefs, xmlid } from './state-utils.js';
 import { StateError } from './state-types.js';
 import { readIdentities, readMembership, readRecords } from './plan-reads.js';
 import { protectMis } from './mis-guards.js';
@@ -38,10 +38,10 @@ export async function plan(input: StateInput, connection: StateConnection, optio
   const all = indexResources(complete, diagnostics);
   const selected = selectionClosure(all, stored);
   const resources = [...selected].sort().map(id => all.get(id)!);
-  const target = identity(await connection.identity());
+  const { uid, ...target } = identity(await connection.identity());
   const observations: Plan['observations'] = [];
   const major = await checkServer(connection, stored, observations);
-  const ctx = createPlanContext({ connection, complete, stored, context, observations, diagnostics, all, selected, target, major });
+  const ctx = createPlanContext({ connection, complete, stored, context, observations, diagnostics, all, selected, target, uid, major });
   await checkAddons(ctx);
   ctx.identities = await readIdentities(
     resources.map(resource => resource.externalId),
@@ -220,7 +220,7 @@ async function observe(ctx: PlanContext, resources: InspectedResource[], desired
   for (const resource of resources)
     for (const [name, raw] of Object.entries(desired.get(resource.externalId)!)) {
       if (isExact(raw))
-        await validateExactScope(ctx.schema[resource.model][name], ctx.context, ctx.target.uid, ctx.search, {
+        await validateExactScope(ctx.schema[resource.model][name], ctx.context, ctx.ownUser, ctx.search, {
           externalId: resource.externalId,
           model: resource.model,
           field: name,
@@ -262,7 +262,7 @@ type Receipt = NonNullable<PlanOptions['recovery']>[number];
 function receiptsFor(ctx: PlanContext): Map<string, Receipt> {
   const receipts = new Map<string, Receipt>();
   for (const receipt of ctx.stored.recovery ?? []) {
-    if (receipt.version !== 1 || !equal(identity(receipt.target), ctx.target)) fail('RECOVERY_TARGET', 'Recovery receipt belongs to a different connection');
+    if (receipt.version !== 1 || !equal(planTarget(receipt.target), ctx.target)) fail('RECOVERY_TARGET', 'Recovery receipt belongs to a different connection');
     if (receipts.has(receipt.externalId)) fail('RECOVERY_COLLISION', `Duplicate recovery receipt for ${receipt.externalId}`);
     receipts.set(receipt.externalId, receipt);
   }
@@ -439,12 +439,8 @@ async function auditExactField(
   const field = ctx.schema[resource.model][name];
   let current = sortedIds(actual.get(id)![name]);
   if (ctx.bindings[id] && !Array.isArray(actual.get(id)![name])) fail('EXACT_VISIBILITY', `${id}.${name}: incomplete relation read`);
-  const exactCompanies = await validateExactScope(field, ctx.context, ctx.target.uid, ctx.search, {
-    externalId: id,
-    model: resource.model,
-    field: name,
-    major: ctx.major,
-  });
+  const source = { externalId: id, model: resource.model, field: name, major: ctx.major };
+  const exactCompanies = await validateExactScope(field, ctx.context, ctx.ownUser, ctx.search, source);
   const targetMeta = await ctx.fields(field.relation!);
   const companyField = targetMeta.company_id;
   if (!companyField && targetMeta.company_ids) fail('EXACT_VISIBILITY', 'exact() does not support targets partitioned through company_ids');
@@ -470,6 +466,7 @@ async function auditExactField(
   const key = exactKey(id, name);
   exactState.set(key, { current, inScope });
   const unseen = inScope.filter(candidate => !current.includes(candidate));
+  await refuseUnprovableLinks(field, unseen, ctx.search, source);
   if (ctx.bindings[id])
     for (let start = 0; start < unseen.length; start += 1000) {
       probes.push({ key, model: resource.model, field: name, id: ctx.bindings[id], candidates: unseen.slice(start, start + 1000) });
@@ -514,7 +511,7 @@ function sealed(ctx: PlanContext, resources: InspectedResource[], order: string[
   });
   const result: Omit<Plan, 'digest'> = {
     kind: 'stateman-plan',
-    version: 1,
+    version: 2,
     target: ctx.target,
     input: ctx.complete,
     options: ctx.stored,

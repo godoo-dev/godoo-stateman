@@ -124,23 +124,21 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
       "version": 1,
       "target": {
         "url": "http://fake.test",
-        "database": "fixture",
-        "uid": 7
+        "database": "fixture"
       },
       "externalId": "cli.root",
       "model": "x",
-      "intent": "47745b6a74b4f1cce25568b93165e8587759b931c1c32ad0b6138b5f496b098a",
+      "intent": "1109555762935ea7d8b21319ad832170349aa47ef9274b800b388dd172b355d3",
       "state": "complete",
       "id": 1
     }
   ],
   "drift": {
     "kind": "stateman-plan",
-    "version": 1,
+    "version": 2,
     "target": {
       "url": "http://fake.test",
-      "database": "fixture",
-      "uid": 7
+      "database": "fixture"
     },
     "input": {
       "kind": "offline-inspection",
@@ -171,12 +169,11 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
           "version": 1,
           "target": {
             "url": "http://fake.test",
-            "database": "fixture",
-            "uid": 7
+            "database": "fixture"
           },
           "externalId": "cli.root",
           "model": "x",
-          "intent": "47745b6a74b4f1cce25568b93165e8587759b931c1c32ad0b6138b5f496b098a",
+          "intent": "1109555762935ea7d8b21319ad832170349aa47ef9274b800b388dd172b355d3",
           "state": "complete",
           "id": 1
         }
@@ -380,11 +377,10 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
   "converged": true,
   "plan": {
     "kind": "stateman-plan",
-    "version": 1,
+    "version": 2,
     "target": {
       "url": "http://fake.test",
-      "database": "fixture",
-      "uid": 7
+      "database": "fixture"
     },
     "input": {
       "kind": "offline-inspection",
@@ -412,12 +408,11 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
           "version": 1,
           "target": {
             "url": "http://fake.test",
-            "database": "fixture",
-            "uid": 7
+            "database": "fixture"
           },
           "externalId": "cli.root",
           "model": "x",
-          "intent": "47745b6a74b4f1cce25568b93165e8587759b931c1c32ad0b6138b5f496b098a",
+          "intent": "1109555762935ea7d8b21319ad832170349aa47ef9274b800b388dd172b355d3",
           "state": "complete",
           "id": 1
         }
@@ -621,11 +616,10 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
   "converged": false,
   "plan": {
     "kind": "stateman-plan",
-    "version": 1,
+    "version": 2,
     "target": {
       "url": "http://fake.test",
-      "database": "fixture",
-      "uid": 7
+      "database": "fixture"
     },
     "input": {
       "kind": "offline-inspection",
@@ -870,11 +864,10 @@ exports[`stateman CLI characterization > plans with options and out, applies wit
   "err": "",
   "out": "{
   "kind": "stateman-plan",
-  "version": 1,
+  "version": 2,
   "target": {
     "url": "http://fake.test",
-    "database": "fixture",
-    "uid": 7
+    "database": "fixture"
   },
   "input": {
     "kind": "offline-inspection",

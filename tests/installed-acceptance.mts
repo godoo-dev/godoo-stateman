@@ -11,7 +11,8 @@ import { planningAcceptance } from './planning-acceptance.js';
 
 await scopedAcceptance();
 await planningAcceptance();
-await standardContextAcceptance();
+await standardContextAcceptance(18);
+await standardContextAcceptance(19);
 console.log(
   'PASS: installed exact M2M ownership and company-dependent effective values, stale refusal, partial failure/recovery, translations, new targets and zero-write repeat.',
 );

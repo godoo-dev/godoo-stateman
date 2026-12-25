@@ -11,7 +11,7 @@ export type ObservedSearch = (model: string, domain: unknown[], fields: string[]
 export async function validateExactScope(
   field: FieldMetadata,
   context: Row,
-  userId: number,
+  ownUser: () => Promise<Row[]>,
   search: ObservedSearch,
   source: { externalId: string; model: string; field: string; major: number },
 ): Promise<number[]> {
@@ -19,7 +19,7 @@ export async function validateExactScope(
     fail('EXACT_UNSUPPORTED', 'exact() requires a writable stored ordinary M2M field');
   checkFieldContext(field, source);
   const companies = explicitCompanies(context);
-  const users = await search('res.users', [['id', '=', userId]], ['company_ids']);
+  const users = await ownUser();
   const authorized = users[0]?.company_ids;
   if (
     users.length !== 1 ||
@@ -51,21 +51,27 @@ export async function validateExactScope(
 }
 
 type ExactSource = { externalId: string; model: string; field: string; major: number };
+/** Context that core `account.account.tax_ids` declares on each qualified Odoo major. */
+const STANDARD_TAX_CONTEXT = new Map<number, Row>([
+  // atlas: modules/accounting-tax-type-name-context
+  [18, { append_type_to_tax_name: true }],
+  [19, { append_fields: ['type_tax_use', 'company_id'] }],
+]);
+
 function checkFieldContext(field: FieldMetadata, source: ExactSource): void {
   if (field.context && !record(field.context))
     fail('EXACT_VISIBILITY', `${source.externalId} (${source.model}.${source.field}): unsupported non-object relation field context`);
   if (field.context && Object.keys(field.context).length) {
-    // atlas: modules/accounting-tax-type-name-context
-    // Odoo 18 core account.tax uses this flag only in _compute_display_name.
-    // Qualify the complete source/target tuple and exact value, never the key
-    // alone. Metadata stays in schema observations for stale-plan validation.
+    // Core account.tax reads either key only in _compute_display_name.
+    // Qualify the complete version/source/target tuple and exact value, never the
+    // key alone. Metadata stays in schema observations for stale-plan validation.
+    const standard = STANDARD_TAX_CONTEXT.get(source.major);
     const standardDisplay =
-      source.major === 18 &&
+      standard !== undefined &&
       source.model === 'account.account' &&
       source.field === 'tax_ids' &&
       field.relation === 'account.tax' &&
-      Object.keys(field.context).length === 1 &&
-      field.context.append_type_to_tax_name === true;
+      equal(field.context, standard);
     if (!standardDisplay) {
       // Report keys and the supported display flag's scalar value, not arbitrary
       // context payloads (which can contain private application data).
@@ -78,10 +84,50 @@ function checkFieldContext(field: FieldMetadata, source: ExactSource): void {
         .join(', ');
       fail(
         'EXACT_VISIBILITY',
-        `${source.externalId} (${source.model}.${source.field}): unsupported relation field context {${details}}; only Odoo 18 account.account.tax_ids -> account.tax with exactly append_type_to_tax_name=true is qualified`,
+        `${source.externalId} (${source.model}.${source.field}): unsupported relation field context {${details}} on Odoo ${source.major}; only account.account.tax_ids -> account.tax is qualified, with exactly append_type_to_tax_name=true on Odoo 18 or append_fields=[type_tax_use, company_id] on Odoo 19`,
       );
     }
   }
+}
+
+/** Refuse when an unseen in-scope target may be a link the server hides.
+ * Odoo 19 applies the field's own domain to numeric-ID membership searches as
+ * well as to reads, so no read shows whether a target outside it is linked.
+ * Odoo 18's searches ignore that domain and need no such refusal.
+ */
+export async function refuseUnprovableLinks(field: FieldMetadata, unseen: number[], search: ObservedSearch, source: ExactSource): Promise<void> {
+  if (source.major < 19 || !unseen.length) return;
+  const label = `${source.externalId} (${source.model}.${source.field})`;
+  if (typeof field.domain === 'string') {
+    if (!mayEmbedServerDomain(field.domain)) return;
+    fail('EXACT_VISIBILITY', `${label}: Odoo ${source.major} may hide links: the joined field domain description does not show which part the server applies`);
+  }
+  // Odoo reports [] when a field has no domain; missing metadata proves nothing.
+  if (!Array.isArray(field.domain)) fail('EXACT_VISIBILITY', `${label}: missing field domain metadata`);
+  if (!field.domain.length) return;
+  const matching = new Set((await search(field.relation!, field.domain, [])).map(row => row.id));
+  const unprovable = unseen.filter(id => !matching.has(id));
+  if (unprovable.length)
+    fail(
+      'EXACT_VISIBILITY',
+      `${label}: Odoo ${source.major} does not reveal links to ${field.relation} records outside the field's domain, so exact() cannot rule out ${unprovable.length} of them: IDs ${unprovable.slice(0, 20).join(', ')}${unprovable.length > 20 ? ', ...' : ''}`,
+    );
+}
+
+/** The server ignores string domains, but check_company fields are described as
+ * "<company domain> + <field domain>", whose last part it may apply. A list and
+ * a string holding the same text look alike there, so only an empty or
+ * always-true last part is safe. Odoo joins the parts with a top-level " + ".
+ * Any string with one is treated as combined, even if it may be client-only:
+ * a wrong refusal is visible, a hidden link is not.
+ */
+function mayEmbedServerDomain(domain: string): boolean {
+  let topLevel = domain.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '');
+  for (let previous = ''; previous !== topLevel;) {
+    previous = topLevel;
+    topLevel = topLevel.replace(/\([^()[\]]*\)|\[[^()[\]]*\]/g, '');
+  }
+  return topLevel.includes(' + ') && !/\+ (?:\[\]|\(\[\]\)|\[\(1, '=', 1\)\]|\(\[\(1, '=', 1\)\]\))$/.test(domain);
 }
 
 function explicitCompanies(context: Row): number[] {

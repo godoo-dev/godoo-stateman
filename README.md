@@ -148,7 +148,7 @@ npx stateman drift resources --connection connection.ts --journal recovery.json
 `plan` exits 0 when it produces a plan. `drift` exits 0 for convergence or 2 for
 changes. Errors and incomplete/failed apply exit 1. Apply reads the saved rendered
 input, not newly evaluated authoring files, and rejects changes to its digest,
-connection or observed state before writes. Changed source requires a new plan.
+target (URL and database) or observed state before writes. Changed source requires a new plan.
 Journal changes also require re-planning with `--journal`. Initial validation is not
 a transaction or a concurrent-writer lock. Keep an environment under one operator.
 
