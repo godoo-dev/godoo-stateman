@@ -22,6 +22,14 @@
   purchase taxes. It also refuses unseen targets when the field description
   joins several domains, because the server may apply one of them.
   Odoo 18 is unchanged.
+- **Behavior change on Odoo 19:** `exact()` also checks target-model records
+  created in the same plan against the field's domain, refusing with
+  `EXACT_VISIBILITY` before writing when a same-plan target cannot be proven to
+  match a server-applied domain (only core `product.template.taxes_id` ->
+  `account.tax` with `[['type_tax_use', '=', 'sale']]` and authored
+  `type_tax_use: 'sale'` is proven locally; other server-applied domains fail
+  closed), or when domain metadata is missing or joins domains without an empty
+  or always-true suffix. Odoo 18 is unchanged.
 - Planning uses up to half less CPU time on catalogs that repeat the same lookups
   for many records, fields and companies. Plans, digests and RPC calls are unchanged.
 

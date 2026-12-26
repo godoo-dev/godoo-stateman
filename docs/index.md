@@ -502,10 +502,15 @@ links hidden by a domain separately.
 On Odoo 19 those searches apply the field's own domain too, so nothing shows whether
 a target outside it is linked. There `exact()` refuses with `EXACT_VISIBILITY` while
 any visible target in the company scope that is not already in the set falls
-outside a domain the server applies. For example, `product.template.taxes_id` is
+outside a domain the server applies, or while any target-model record created in the
+same plan cannot be proven to match that domain (only core `product.template.taxes_id`
+-> `account.tax` with domain `[['type_tax_use', '=', 'sale']]` and authored
+`type_tax_use: 'sale'` is proven locally; other server-applied domains fail closed
+until the target exists in an earlier stage). For example, `product.template.taxes_id` is
 limited to sale taxes, so `exact()` on it is refused on Odoo 19 when the scope has
 visible purchase taxes, archived ones included, as with a standard chart of
-accounts. With any unseen target, it also refuses when the field description lacks
+accounts, or when the same plan creates a tax whose authored values do not prove it
+is a sale tax. With any unseen or same-plan target, it also refuses when the field description lacks
 domain metadata, or its domain is a string that joins parts with ` + ` and does not end in an empty
 or always-true domain. Odoo describes company-checked fields that way, and the
 last part may be applied by the server.

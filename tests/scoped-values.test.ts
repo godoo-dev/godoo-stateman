@@ -83,6 +83,134 @@ describe('scoped relation and company values', () => {
       root.items = [visible, outside, root.id];
       expect((await run([visible, outside, root.id as number])).operations).toEqual([]);
     });
+    describe('same-plan created targets on Odoo 19', () => {
+      const planWithNew = (major: number, fieldDomain: unknown, newValues: Record<string, unknown>, linkNew = true) => {
+        const { store, context } = scopedStore();
+        store.version = `${major}.0`;
+        const visible = store.seed('x', { name: 'Sale' });
+        const root = store.seed('x', { name: 'Sale', items: [visible] }, 'scope.root');
+        store.data.x.find(row => row.id === root)!.items = [visible, root];
+        Object.assign(store.schema.x.items, { domain: fieldDomain });
+        const targets = linkNew ? [visible, root, ref('scope.new')] : [visible, root];
+        return {
+          store,
+          run: () =>
+            plan([resource('x', 'scope.root', { items: exact(targets) }), resource('x', 'scope.new', newValues)], store.connection(), {
+              context,
+              odooMajorVersions: [major],
+            }),
+        };
+      };
+      const planProductTax = (
+        major: number,
+        taxValues: Record<string, unknown>,
+        options: {
+          fieldDomain?: unknown;
+          linkNew?: boolean;
+          mutateTaxMeta?: (meta: Record<string, unknown>) => void;
+        } = {},
+      ) => {
+        const { store, context } = scopedStore();
+        store.version = `${major}.0`;
+        store.schema['account.tax'] = {
+          name: { type: 'char' },
+          type_tax_use: {
+            type: 'selection',
+            store: true,
+            readonly: false,
+            company_dependent: false,
+            selection: [
+              ['sale', 'Sales'],
+              ['purchase', 'Purchases'],
+            ],
+          },
+        };
+        store.schema['product.template'] = {
+          name: { type: 'char' },
+          taxes_id: {
+            type: 'many2many',
+            relation: 'account.tax',
+            store: true,
+            readonly: false,
+            company_dependent: false,
+            domain: 'fieldDomain' in options ? options.fieldDomain : [['type_tax_use', '=', 'sale']],
+          },
+        };
+        options.mutateTaxMeta?.(store.schema['account.tax'].type_tax_use as unknown as Record<string, unknown>);
+        const saleTax = store.seed('account.tax', { name: 'Sale', type_tax_use: 'sale' });
+        store.seed('product.template', { name: 'Service', taxes_id: [saleTax] }, 'scope.product');
+        const targets = options.linkNew === false ? [saleTax] : [saleTax, ref('scope.new_tax')];
+        return {
+          store,
+          run: () =>
+            plan(
+              [resource('product.template', 'scope.product', { taxes_id: exact(targets) }), resource('account.tax', 'scope.new_tax', taxValues)],
+              store.connection(),
+              { context, odooMajorVersions: [major] },
+            ),
+        };
+      };
+      it.each([
+        ['unqualified model/domain', literal, { name: 'Sale' }],
+        ['joined string domain', `${company} + [('name', '=', 'Sale')]`, { name: 'Sale' }],
+        ['missing domain metadata', undefined, { name: 'Sale' }],
+      ])('refuses %s on Odoo 19 before writing, but accepts on 18', async (_label, fieldDomain, newValues) => {
+        const odoo19 = planWithNew(19, fieldDomain, newValues);
+        await expect(odoo19.run()).rejects.toMatchObject({ code: 'EXACT_VISIBILITY' });
+        expect(odoo19.store.mutations).toHaveLength(0);
+        const odoo18 = planWithNew(18, fieldDomain, newValues);
+        expect((await odoo18.run()).operations.length).toBeGreaterThan(0);
+      });
+      it('refuses a new ir.cron target against an active domain on Odoo 19', async () => {
+        const { store, context } = scopedStore();
+        store.version = '19.0';
+        store.schema.x.crons = {
+          type: 'many2many',
+          relation: 'ir.cron',
+          store: true,
+          readonly: false,
+          company_dependent: false,
+          domain: [['active', '=', true]],
+        };
+        store.seed('x', { name: 'Root', crons: [] }, 'scope.root');
+        const serverAction = store.seed('ir.actions.server', { name: 'Act' });
+        await expect(
+          plan(
+            [
+              resource('x', 'scope.root', { crons: exact([ref('scope.new_cron')]) }),
+              resource('ir.cron', 'scope.new_cron', { name: 'Job', active: true, ir_actions_server_id: serverAction }),
+            ],
+            store.connection(),
+            { context, odooMajorVersions: [19] },
+          ),
+        ).rejects.toMatchObject({ code: 'EXACT_VISIBILITY' });
+        expect(store.mutations).toHaveLength(0);
+      });
+      it('accepts qualified product.template.taxes_id same-plan sale tax on Odoo 19 and refuses purchase/omitted/unqualified variants', async () => {
+        const sale = planProductTax(19, { name: 'New sale', type_tax_use: 'sale' });
+        expect((await sale.run()).operations.length).toBeGreaterThan(0);
+        const purchase = planProductTax(19, { name: 'New purchase', type_tax_use: 'purchase' });
+        await expect(purchase.run()).rejects.toThrow(/cannot prove same-plan targets match it: scope\.new_tax$/);
+        expect(purchase.store.mutations).toHaveLength(0);
+        const unlinkedPurchase = planProductTax(19, { name: 'Unlinked purchase', type_tax_use: 'purchase' }, { linkNew: false });
+        await expect(unlinkedPurchase.run()).rejects.toMatchObject({ code: 'EXACT_VISIBILITY' });
+        const omitted = planProductTax(19, { name: 'Omitted type' });
+        await expect(omitted.run()).rejects.toMatchObject({ code: 'EXACT_VISIBILITY' });
+        const alteredDomain = planProductTax(19, { name: 'Sale', type_tax_use: 'sale' }, { fieldDomain: [['type_tax_use', '!=', 'purchase']] });
+        await expect(alteredDomain.run()).rejects.toMatchObject({ code: 'EXACT_VISIBILITY' });
+        const missingStore = planProductTax(19, { name: 'Sale', type_tax_use: 'sale' }, { mutateTaxMeta: meta => delete meta.store });
+        await expect(missingStore.run()).rejects.toMatchObject({ code: 'EXACT_VISIBILITY' });
+        const purchase18 = planProductTax(18, { name: 'New purchase', type_tax_use: 'purchase' });
+        expect((await purchase18.run()).operations.length).toBeGreaterThan(0);
+      });
+      it.each([
+        ['empty domain', []],
+        ['client-only string domain', "[('name', '=', 'A+B')]"],
+      ])('accepts %s on Odoo 19', async (_label, fieldDomain) => {
+        const { run } = planWithNew(19, fieldDomain, { name: 'Purchase' });
+        expect((await run()).operations.length).toBeGreaterThan(0);
+      });
+    });
   });
   it('plans the same for any user with the same companies and refuses a user with others', async () => {
     const { store, companies, context } = scopedStore();

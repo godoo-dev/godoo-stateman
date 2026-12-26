@@ -411,7 +411,7 @@ async function auditExact(
   const probes: MembershipProbe[] = [];
   for (const resource of resources) {
     for (const [name, raw] of Object.entries(desired.get(resource.externalId)!)) {
-      if (isExact(raw)) await auditExactField(ctx, resource, name, actual, exactState, probes);
+      if (isExact(raw)) await auditExactField(ctx, resource, name, resources, desired, actual, exactState, probes);
     }
   }
   const hiddenMembership = await readMembership(probes, ctx.search);
@@ -431,6 +431,8 @@ async function auditExactField(
   ctx: PlanContext,
   resource: InspectedResource,
   name: string,
+  resources: InspectedResource[],
+  desired: Map<string, Row>,
   actual: Map<string, Row>,
   exactState: PlanState['exactState'],
   probes: MembershipProbe[],
@@ -466,7 +468,10 @@ async function auditExactField(
   const key = exactKey(id, name);
   exactState.set(key, { current, inScope });
   const unseen = inScope.filter(candidate => !current.includes(candidate));
-  await refuseUnprovableLinks(field, unseen, ctx.search, source);
+  const planned = resources
+    .filter(candidate => candidate.model === field.relation && !ctx.bindings[candidate.externalId])
+    .map(candidate => ({ externalId: candidate.externalId, values: desired.get(candidate.externalId)! }));
+  await refuseUnprovableLinks(field, unseen, planned, targetMeta, ctx.search, source);
   if (ctx.bindings[id])
     for (let start = 0; start < unseen.length; start += 1000) {
       probes.push({ key, model: resource.model, field: name, id: ctx.bindings[id], candidates: unseen.slice(start, start + 1000) });

@@ -90,13 +90,22 @@ function checkFieldContext(field: FieldMetadata, source: ExactSource): void {
   }
 }
 
-/** Refuse when an unseen in-scope target may be a link the server hides.
+export type PlannedTarget = { externalId: string; values: Row };
+
+/** Refuse when an unseen or same-plan target may be a link the server hides.
  * Odoo 19 applies the field's own domain to numeric-ID membership searches as
  * well as to reads, so no read shows whether a target outside it is linked.
  * Odoo 18's searches ignore that domain and need no such refusal.
  */
-export async function refuseUnprovableLinks(field: FieldMetadata, unseen: number[], search: ObservedSearch, source: ExactSource): Promise<void> {
-  if (source.major < 19 || !unseen.length) return;
+export async function refuseUnprovableLinks(
+  field: FieldMetadata,
+  unseen: number[],
+  planned: PlannedTarget[],
+  targetMeta: Record<string, FieldMetadata>,
+  search: ObservedSearch,
+  source: ExactSource,
+): Promise<void> {
+  if (source.major < 19 || (!unseen.length && !planned.length)) return;
   const label = `${source.externalId} (${source.model}.${source.field})`;
   if (typeof field.domain === 'string') {
     if (!mayEmbedServerDomain(field.domain)) return;
@@ -105,13 +114,55 @@ export async function refuseUnprovableLinks(field: FieldMetadata, unseen: number
   // Odoo reports [] when a field has no domain; missing metadata proves nothing.
   if (!Array.isArray(field.domain)) fail('EXACT_VISIBILITY', `${label}: missing field domain metadata`);
   if (!field.domain.length) return;
-  const matching = new Set((await search(field.relation!, field.domain, [])).map(row => row.id));
-  const unprovable = unseen.filter(id => !matching.has(id));
-  if (unprovable.length)
+  if (unseen.length) {
+    const matching = new Set((await search(field.relation!, field.domain, [])).map(row => row.id));
+    const unprovable = unseen.filter(id => !matching.has(id));
+    if (unprovable.length)
+      fail(
+        'EXACT_VISIBILITY',
+        `${label}: Odoo ${source.major} does not reveal links to ${field.relation} records outside the field's domain, so exact() cannot rule out ${unprovable.length} of them: IDs ${unprovable.slice(0, 20).join(', ')}${unprovable.length > 20 ? ', ...' : ''}`,
+      );
+  }
+  if (!planned.length) return;
+  const unprovablePlanned = planned.filter(target => !provesSamePlanTarget(field, target, targetMeta, source));
+  if (unprovablePlanned.length)
     fail(
       'EXACT_VISIBILITY',
-      `${label}: Odoo ${source.major} does not reveal links to ${field.relation} records outside the field's domain, so exact() cannot rule out ${unprovable.length} of them: IDs ${unprovable.slice(0, 20).join(', ')}${unprovable.length > 20 ? ', ...' : ''}`,
+      `${label}: Odoo ${source.major} does not reveal links to ${field.relation} records outside the field's domain, so exact() cannot prove same-plan targets match it: ${unprovablePlanned
+        .slice(0, 20)
+        .map(target => target.externalId)
+        .join(', ')}${unprovablePlanned.length > 20 ? ', ...' : ''}`,
     );
+}
+
+/** Domain-bounded same-plan target check qualified for core Odoo 19
+ * `product.template.taxes_id`. Odoo's RPC metadata does not expose
+ * Python-defined `compute` methods or server-side create defaults and
+ * normalizations, so general client-side domain evaluation cannot prove a
+ * same-plan created target will match an arbitrary field domain. Only the
+ * qualified core tuple is proven locally; every other server-applied domain
+ * fails closed until the target exists in an earlier stage.
+ */
+function provesSamePlanTarget(field: FieldMetadata, target: PlannedTarget, targetMeta: Record<string, FieldMetadata>, source: ExactSource): boolean {
+  if (
+    source.major !== 19 ||
+    source.model !== 'product.template' ||
+    source.field !== 'taxes_id' ||
+    field.relation !== 'account.tax' ||
+    !equal(field.domain, [['type_tax_use', '=', 'sale']])
+  )
+    return false;
+  const meta = targetMeta.type_tax_use;
+  return (
+    meta?.type === 'selection' &&
+    meta.store === true &&
+    meta.readonly === false &&
+    meta.company_dependent === false &&
+    !meta.translate &&
+    Array.isArray(meta.selection) &&
+    meta.selection.some(entry => Array.isArray(entry) && entry[0] === 'sale') &&
+    target.values.type_tax_use === 'sale'
+  );
 }
 
 /** The server ignores string domains, but check_company fields are described as
