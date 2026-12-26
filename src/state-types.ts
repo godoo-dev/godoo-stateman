@@ -117,7 +117,7 @@ export interface RecoveryReceipt {
   model: string;
   /** Digest of the reviewed create intent; useful to investigate uncertain RPCs. */
   intent: string;
-  state: 'pending' | 'record-created' | 'complete';
+  state: 'pending' | 'refused' | 'record-created' | 'complete';
   id?: number;
 }
 export interface RecoveryJournal {

@@ -33,7 +33,10 @@ export async function openRecoveryJournal(path: string): Promise<RecoveryJournal
   return {
     receipts,
     async save(receipt) {
-      if (receipt.state === 'pending' && receipts.some(previous => previous.externalId === receipt.externalId))
+      if (
+        receipt.state === 'pending' &&
+        receipts.some(previous => previous.externalId === receipt.externalId && (previous.state !== 'refused' || previous.id !== undefined))
+      )
         fail('RECOVERY_CONFLICT', `Retained receipt for ${receipt.externalId} must be reconciled before another create`);
       const next = receipts.filter(previous => previous.externalId !== receipt.externalId);
       next.push(copy(receipt));

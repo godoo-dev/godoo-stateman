@@ -310,6 +310,10 @@ class Binder {
       receipt = this.receipts.get(id);
     if (!receipt) return resolved;
     if (receipt.model !== resource.model) fail('RECOVERY_COLLISION', `Recovery model mismatch for ${id}`);
+    if (receipt.state === 'refused') {
+      if (receipt.id !== undefined) fail('RECOVERY_COLLISION', `Refused recovery receipt for ${id} cannot carry a record ID`);
+      return resolved;
+    }
     if (!receipt.id)
       fail(
         'RECOVERY_REQUIRED',

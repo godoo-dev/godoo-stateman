@@ -1,7 +1,17 @@
-import { documentSave } from '@godoo-dev/client';
+import {
+  OdooAccessError,
+  OdooAuthError,
+  OdooMissingError,
+  OdooNetworkError,
+  OdooProtocolError,
+  OdooRpcError,
+  OdooValidationError,
+  documentSave,
+} from '@godoo-dev/client';
 import { plan } from './plan.js';
 import { isResourceRef } from './dsl/types.js';
 import { assertId, copy, digest, equal, fail, planTarget, resolveRefs, xmlid } from './state-utils.js';
+import { StateError } from './state-types.js';
 import type { ApplyOptions, ApplyResult, Mutation, OperationResult, Plan, RecoveryReceipt, Row, StateConnection } from './state-types.js';
 
 /** Apply only the reviewed plan after fresh read-only validation. Each document save commits independently. */
@@ -24,6 +34,27 @@ export function verifyReviewedPlan(reviewed: unknown): asserts reviewed is Plan 
   if (candidate?.kind !== 'stateman-plan' || candidate.version !== 2) fail('INVALID_PLAN', 'Apply requires a reviewed version-2 Stateman plan');
   const { digest: checksum, ...body } = candidate;
   if (digest(body) !== checksum) fail('PLAN_MODIFIED', 'Plan contents do not match the reviewed digest');
+}
+
+const definiteRefusalExceptions = new Set([
+  'odoo.exceptions.RedirectWarning',
+  'psycopg2.IntegrityError',
+  'psycopg2.errors.CheckViolation',
+  'psycopg2.errors.ExclusionViolation',
+  'psycopg2.errors.ForeignKeyViolation',
+  'psycopg2.errors.InvalidTextRepresentation',
+  'psycopg2.errors.NotNullViolation',
+  'psycopg2.errors.NumericValueOutOfRange',
+  'psycopg2.errors.StringDataRightTruncation',
+  'psycopg2.errors.UniqueViolation',
+]);
+
+// atlas: base/rpc-error-data-keys
+function isDefiniteCreateRefusal(error: unknown): boolean {
+  if (error instanceof OdooValidationError || error instanceof OdooAccessError || error instanceof OdooMissingError || error instanceof OdooAuthError)
+    return true;
+  if (!(error instanceof OdooRpcError) || error instanceof OdooNetworkError || error instanceof OdooProtocolError) return false;
+  return error.code === '200' && typeof error.data?.name === 'string' && definiteRefusalExceptions.has(error.data.name);
 }
 
 class ApplyRun {
@@ -134,7 +165,17 @@ class ApplyRun {
     // receipt instead of silently allowing a duplicate on the next run.
     await this.save(receipt);
     attempt.partial = true;
-    const id = (attempt.id = await this.saveDocument(operation, values));
+    let id: number;
+    try {
+      id = await this.saveDocument(operation, values);
+    } catch (error) {
+      if (isDefiniteCreateRefusal(error)) {
+        await this.saveRefused({ ...receipt, state: 'refused' }, error);
+        attempt.partial = false;
+      }
+      throw error;
+    }
+    attempt.id = id;
     this.bindings[operation.externalId] = id;
     await this.save({ ...receipt, state: 'record-created', id });
     await this.register(operation, id);
@@ -201,6 +242,22 @@ class ApplyRun {
       this.halted = true;
       throw error;
     }
+  }
+
+  private async saveRefused(receipt: RecoveryReceipt, refusal: unknown): Promise<void> {
+    if (this.options.journal) {
+      try {
+        await this.options.journal.save(copy(receipt));
+      } catch (journalError) {
+        this.halted = true;
+        const refusedMessage = refusal instanceof Error ? refusal.message : String(refusal);
+        const journalMessage = journalError instanceof Error ? journalError.message : String(journalError);
+        throw new StateError('RECOVERY_JOURNAL_FAILED', `Create refused by Odoo (${refusedMessage}), and saving refused receipt failed: ${journalMessage}`, {
+          cause: { refusal, journalError },
+        });
+      }
+    }
+    this.recovery.set(receipt.externalId, copy(receipt));
   }
 
   private async register(operation: Mutation, id: number): Promise<void> {

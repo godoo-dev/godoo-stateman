@@ -1,6 +1,19 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { OdooAccessError, OdooNetworkError, OdooSafetyError } from '@godoo-dev/client';
-import { apply, children, drift, inspectResources, lookup, plan, ref, resource } from '../src/index.js';
+import {
+  OdooAccessError,
+  OdooAuthError,
+  OdooMissingError,
+  OdooNetworkError,
+  OdooProtocolError,
+  OdooRpcError,
+  OdooSafetyError,
+  OdooTimeoutError,
+  OdooValidationError,
+} from '@godoo-dev/client';
+import { apply, children, drift, inspectResources, lookup, openRecoveryJournal, plan, ref, resource } from '../src/index.js';
 import type { RecoveryReceipt, ResourceDefinition } from '../src/index.js';
 import { FakeClient } from './fake-client.js';
 
@@ -350,6 +363,132 @@ describe('stale plans and recoverable partial RPCs', () => {
     expect(client.data.x).toHaveLength(1);
     const pending = { ...first.recovery[0], state: 'pending' as const, id: undefined };
     await expect(plan(defs, client.connection(), { recovery: [pending] })).rejects.toMatchObject({ code: 'RECOVERY_REQUIRED' });
+  });
+  it.each([
+    ['validation', () => new OdooValidationError('missing required field')],
+    ['access', () => new OdooAccessError('create denied')],
+    ['missing', () => new OdooMissingError('referenced record missing')],
+    ['auth', () => new OdooAuthError('access denied')],
+    ['server exception rpc', () => new OdooRpcError('unique constraint violated', { code: '200', data: { name: 'psycopg2.errors.UniqueViolation' } })],
+  ])('marks definite %s create refusals as refused so subsequent plan and apply succeed', async (_label, makeError) => {
+    const dir = await mkdtemp(join(tmpdir(), 'stateman-refused-'));
+    try {
+      const client = new FakeClient(),
+        defs = [resource('x', 'fixture.x', { name: 'One' })];
+      client.failure = (method, model) => (method === 'create' && model === 'x' ? makeError() : undefined);
+      const firstJournal = await openRecoveryJournal(join(dir, 'journal.json'));
+      let failed;
+      try {
+        failed = await apply(await plan(defs, client.connection()), client.connection(), { journal: firstJournal });
+      } finally {
+        await firstJournal.close();
+      }
+      expect(failed.ok).toBe(false);
+      expect(failed.results[0]).toMatchObject({ status: 'failed', partial: false });
+      expect(failed.recovery).toEqual([expect.objectContaining({ externalId: 'fixture.x', state: 'refused' })]);
+      expect(failed.recovery[0].id).toBeUndefined();
+      expect(failed.verificationError).toBeUndefined();
+      expect(failed.drift?.operations.map(op => op.type)).toEqual(['create']);
+      expect(client.events).toEqual(['create:x']);
+      client.failure = undefined;
+      const retryJournal = await openRecoveryJournal(join(dir, 'journal.json'));
+      try {
+        expect(retryJournal.receipts).toEqual(failed.recovery);
+        const retryPlan = await plan(defs, client.connection(), { recovery: retryJournal.receipts });
+        expect(retryPlan.operations.map(op => op.type)).toEqual(['create']);
+        const retried = await apply(retryPlan, client.connection(), { journal: retryJournal });
+        expect(retried.ok).toBe(true);
+        expect(retryJournal.receipts[0]).toMatchObject({ externalId: 'fixture.x', state: 'complete', id: 1 });
+      } finally {
+        await retryJournal.close();
+      }
+      expect(client.data.x).toHaveLength(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  it.each([
+    ['network', () => new OdooNetworkError('connection reset', new Error('ECONNRESET'))],
+    ['timeout', () => new OdooTimeoutError('timed out', new Error('ETIMEDOUT'))],
+    ['protocol', () => new OdooProtocolError('malformed jsonrpc response')],
+    ['rate-limited rpc', () => new OdooRpcError('Rate limited', { code: 'rate_limited', data: { retryAfterSeconds: 5 } })],
+    ['generic proxy rpc', () => new OdooRpcError('Upstream timeout', { code: '-32000' })],
+    ['unclassified code-200 rpc', () => new OdooRpcError('Unknown server error', { code: '200' })],
+    ['ambiguous operational rpc', () => new OdooRpcError('connection lost during commit', { code: '200', data: { name: 'psycopg2.OperationalError' } })],
+    ['generic python exception rpc', () => new OdooRpcError('post-commit callback failed', { code: '200', data: { name: 'builtins.TypeError' } })],
+    ['unknown', () => new Error('unexpected client error')],
+  ])('keeps %s create failures pending and fail-closed', async (_label, makeError) => {
+    const client = new FakeClient(),
+      sink = journal(client),
+      defs = [resource('x', 'fixture.x', { name: 'One' })];
+    client.failure = (method, model) => (method === 'create' && model === 'x' ? makeError() : undefined);
+    const failed = await apply(await plan(defs, client.connection()), client.connection(), { journal: sink });
+    expect(failed.ok).toBe(false);
+    expect(failed.results[0]).toMatchObject({ status: 'failed', partial: true });
+    expect(sink.receipts.get('fixture.x')).toMatchObject({ state: 'pending' });
+    expect(sink.receipts.get('fixture.x')?.id).toBeUndefined();
+    await expect(plan(defs, client.connection(), { recovery: [...sink.receipts.values()] })).rejects.toMatchObject({ code: 'RECOVERY_REQUIRED' });
+  });
+  it('hard-halts, keeps pending receipt and preserves both errors when saving a refused receipt fails', async () => {
+    const client = new FakeClient();
+    const existing = client.seed('x', { name: 'Before' }, 'fixture.z_existing');
+    const refusal = new OdooValidationError('missing required field');
+    const journalError = new Error('disk full');
+    client.failure = (method, model) => (method === 'create' && model === 'x' ? refusal : undefined);
+    const reviewed = await plan([resource('x', 'fixture.a_new', { name: 'New' }), resource('x', 'fixture.z_existing', { name: 'After' })], client.connection());
+    const result = await apply(reviewed, client.connection(), {
+      stopOnError: false,
+      journal: {
+        async save(receipt) {
+          if (receipt.state === 'refused') throw journalError;
+        },
+      },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.results[0]).toMatchObject({ status: 'failed', partial: true, error: { code: 'RECOVERY_JOURNAL_FAILED', cause: { refusal, journalError } } });
+    expect(result.results[1].status).toBe('skipped');
+    expect(result.recovery).toEqual([expect.objectContaining({ externalId: 'fixture.a_new', state: 'pending' })]);
+    expect(client.data.x.find(row => row.id === existing)?.name).toBe('Before');
+  });
+  it('preserves record-created when XML-ID registration fails with an Odoo RPC refusal', async () => {
+    const client = new FakeClient(),
+      sink = journal(client),
+      defs = [resource('x', 'fixture.x', { name: 'One' })];
+    client.failure = (_method, model) => (model === 'ir.model.data' ? new OdooAccessError('ir.model.data denied') : undefined);
+    const failed = await apply(await plan(defs, client.connection()), client.connection(), { journal: sink });
+    expect(failed.ok).toBe(false);
+    expect(failed.results[0]).toMatchObject({ status: 'failed', partial: true, id: 1 });
+    expect(sink.receipts.get('fixture.x')).toMatchObject({ state: 'record-created', id: 1 });
+    client.failure = undefined;
+    const retryPlan = await plan(defs, client.connection(), { recovery: [...sink.receipts.values()] });
+    expect(retryPlan.operations.map(op => op.type)).toEqual(['adopt']);
+  });
+  it('rejects a contradictory refused receipt that carries a record ID', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'stateman-refused-id-'));
+    try {
+      const client = new FakeClient(),
+        defs = [resource('x', 'fixture.x', { name: 'One' })];
+      const existing = client.seed('x', { name: 'One' });
+      const receipt: RecoveryReceipt = {
+        version: 1,
+        target: { url: 'http://fake.test', database: 'fixture' },
+        externalId: 'fixture.x',
+        model: 'x',
+        intent: 'intent',
+        state: 'refused',
+        id: existing,
+      };
+      await expect(plan(defs, client.connection(), { recovery: [receipt] })).rejects.toMatchObject({ code: 'RECOVERY_COLLISION' });
+      const j = await openRecoveryJournal(join(dir, 'journal.json'));
+      try {
+        await j.save(receipt);
+        await expect(j.save({ ...receipt, state: 'pending', id: undefined })).rejects.toMatchObject({ code: 'RECOVERY_CONFLICT' });
+      } finally {
+        await j.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
   it('stops before the next RPC when durable receipt storage fails', async () => {
     const client = new FakeClient();

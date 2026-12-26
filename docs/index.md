@@ -350,11 +350,20 @@ Creates require `journal.save(RecoveryReceipt)`. The caller must durably persist
 before resolving each save. Receipts are keyed by target (`url` and `database`) and
 XML ID and include model, reviewed create intent digest, state and optional record ID.
 
-1. `pending` is saved before the create RPC. A crash/timeout may leave its outcome
-   uncertain; retry blocks until investigated.
-2. `record-created` with the returned ID is saved before the XML-ID write or any
+1. `pending` is saved before the create RPC. A crash, timeout, transport,
+   protocol or other ambiguous error leaves its outcome uncertain; retry blocks
+   until investigated.
+2. `refused` replaces `pending` when Odoo returns a definite application refusal
+   for the create (`OdooValidationError`, `OdooAccessError`, `OdooMissingError`,
+   `OdooAuthError`, or an `OdooRpcError` with code `'200'` and an allowlisted
+   Odoo/PostgreSQL constraint exception in `data.name`), proving the transaction
+   rolled back. Unclassified or ambiguous RPC errors (such as rate-limit,
+   upstream proxy, `psycopg2.OperationalError`, or generic Python exceptions
+   like `builtins.TypeError`) remain `pending`. A `refused` receipt without an
+   ID does not block subsequent planning or retry.
+3. `record-created` with the returned ID is saved before the XML-ID write or any
    further mutation. Identity-write failure preserves that ID for adoption.
-3. `complete` follows identity registration. Keep it across failed/finished runs.
+4. `complete` follows identity registration. Keep it across failed/finished runs.
 
 Pass all retained receipts as `PlanOptions.recovery` on retry. They are checked
 against target/model/XML ID, and recovered record existence is re-read. A pending
