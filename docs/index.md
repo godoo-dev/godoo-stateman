@@ -355,7 +355,8 @@ XML ID and include model, reviewed create intent digest, state and optional reco
    until investigated.
 2. `refused` replaces `pending` when Odoo returns a definite application refusal
    for the create (`OdooValidationError`, `OdooAccessError`, `OdooMissingError`,
-   `OdooAuthError`, or an `OdooRpcError` with code `'200'` and an allowlisted
+   `OdooAuthError`, or an `OdooRpcError` with code `'200'` (Odoo 18) or `'0'`
+   (Odoo 19) and an allowlisted
    Odoo/PostgreSQL constraint exception in `data.name`), proving the transaction
    rolled back. Unclassified or ambiguous RPC errors (such as rate-limit,
    upstream proxy, `psycopg2.OperationalError`, or generic Python exceptions

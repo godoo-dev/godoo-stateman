@@ -8,7 +8,8 @@
   recovery receipts are present.
 - A definite Odoo application refusal during record creation
   (`OdooValidationError`, `OdooAccessError`, `OdooMissingError`,
-  `OdooAuthError`, or an `OdooRpcError` with code `'200'` and an allowlisted
+  `OdooAuthError`, or an `OdooRpcError` with code `'200'` (Odoo 18) or `'0'`
+  (Odoo 19) and an allowlisted
   Odoo/PostgreSQL constraint exception in `data.name`) now transitions the
   recovery receipt from `pending` to `refused` so subsequent `plan` and `apply`
   runs are not blocked by `RECOVERY_REQUIRED`. Ambiguous transport, timeout,

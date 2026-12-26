@@ -50,11 +50,12 @@ const definiteRefusalExceptions = new Set([
 ]);
 
 // atlas: base/rpc-error-data-keys
+// Odoo 18 returns JSON-RPC error.code 200 and Odoo 19 returns 0 (stringified by @godoo-dev/client).
 function isDefiniteCreateRefusal(error: unknown): boolean {
   if (error instanceof OdooValidationError || error instanceof OdooAccessError || error instanceof OdooMissingError || error instanceof OdooAuthError)
     return true;
   if (!(error instanceof OdooRpcError) || error instanceof OdooNetworkError || error instanceof OdooProtocolError) return false;
-  return error.code === '200' && typeof error.data?.name === 'string' && definiteRefusalExceptions.has(error.data.name);
+  return (error.code === '200' || error.code === '0') && typeof error.data?.name === 'string' && definiteRefusalExceptions.has(error.data.name);
 }
 
 class ApplyRun {
