@@ -436,6 +436,7 @@ concrete positive links and enumerated unlinks; it never deletes shared targets.
 Ordinary lists remain additive and `exact([])` declares an empty owned set.
 
 <!-- atlas: modules/accounting-tax-type-name-context -->
+<!-- atlas: modules/accounting-tax-append-fields-context -->
 
 The standard `account.account.tax_ids` field, targeting `account.tax`, may declare
 exactly the context its Odoo version ships:
@@ -507,6 +508,8 @@ the concrete target IDs. Odoo 18 can omit hidden links from the cached set
 it uses to compute removals, so an unlink command may leave them in place.
 Stateman supports visible product sale-tax sets. Operators must investigate
 links hidden by a domain separately.
+
+<!-- atlas: base/field-types-many2many-membership-domain-filter -->
 
 On Odoo 19 those searches apply the field's own domain too, so nothing shows whether
 a target outside it is linked. There `exact()` refuses with `EXACT_VISIBILITY` while

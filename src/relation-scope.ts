@@ -55,6 +55,7 @@ type ExactSource = { externalId: string; model: string; field: string; major: nu
 const STANDARD_TAX_CONTEXT = new Map<number, Row>([
   // atlas: modules/accounting-tax-type-name-context
   [18, { append_type_to_tax_name: true }],
+  // atlas: modules/accounting-tax-append-fields-context
   [19, { append_fields: ['type_tax_use', 'company_id'] }],
 ]);
 
@@ -96,6 +97,7 @@ export type PlannedTarget = { externalId: string; values: Row };
  * Odoo 19 applies the field's own domain to numeric-ID membership searches as
  * well as to reads, so no read shows whether a target outside it is linked.
  * Odoo 18's searches ignore that domain and need no such refusal.
+ * @see atlas:base/field-types-many2many-membership-domain-filter
  */
 export async function refuseUnprovableLinks(
   field: FieldMetadata,
