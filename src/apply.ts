@@ -108,7 +108,7 @@ class ApplyRun {
       recovery: [...this.recovery.values()],
     };
     try {
-      result.drift = await plan(this.original.input, this.connection, { ...this.original.options, recovery: result.recovery });
+      result.drift = await this.replan(result.recovery);
     } catch (error) {
       result.verificationError = error;
     }
@@ -214,8 +214,14 @@ class ApplyRun {
     return saved;
   }
 
+  private async replan(recovery: RecoveryReceipt[]): Promise<Plan> {
+    const fresh = await plan(this.original.input, this.connection, { ...this.original.options, recovery });
+    if (!equal(fresh.target, this.original.target)) fail('TARGET_CHANGED', 'Authenticated connection identity changed during apply');
+    return fresh;
+  }
+
   private async checkActivationReady(): Promise<void> {
-    const check = await plan(this.original.input, this.connection, { ...this.original.options, recovery: [...this.recovery.values()] });
+    const check = await this.replan([...this.recovery.values()]);
     const remaining = check.operations.filter(op => op.type !== 'activate' && op.type !== 'deactivate');
     if (remaining.length) fail('DEPENDENCIES_NOT_READY', `Refusing cron activation: fresh plan still needs ${remaining.map(op => op.key).join(', ')}`);
   }

@@ -316,6 +316,56 @@ describe('stale plans and recoverable partial RPCs', () => {
       ['failed', 'TARGET_CHANGED'],
     ]);
   });
+  it.each([{ url: 'http://other.test' }, { database: 'other' }])('refuses cron activation when internal readiness plan moves to %o', async moved => {
+    const client = new FakeClient();
+    const cron = client.seed('ir.cron', { active: true, name: 'Before' }, 'fixture.cron');
+    const reviewed = await plan([resource('ir.cron', 'fixture.cron', { active: true, name: 'After' })], client.connection());
+    expect(reviewed.operations.map(op => op.type)).toEqual(['deactivate', 'update', 'activate']);
+    let afterUpdate = false,
+      readsAfterUpdate = 0;
+    client.failure = (method, model, values) => {
+      if (method === 'write' && model === 'ir.cron' && values?.name === 'After') afterUpdate = true;
+      return undefined;
+    };
+    const connection = {
+      ...client.connection(),
+      identity: async () => ({
+        url: 'http://fake.test',
+        database: 'fixture',
+        uid: 7,
+        ...(afterUpdate && ++readsAfterUpdate === 2 ? moved : {}),
+      }),
+    };
+    const result = await apply(reviewed, connection);
+    expect(result.ok).toBe(false);
+    expect(result.recovery).toEqual([]);
+    expect(result.results.map(entry => [entry.operation.type, entry.status, (entry.error as { code?: string } | undefined)?.code, entry.partial])).toEqual([
+      ['deactivate', 'committed', undefined, undefined],
+      ['update', 'committed', undefined, undefined],
+      ['activate', 'failed', 'TARGET_CHANGED', false],
+    ]);
+    expect(client.data['ir.cron'].find(row => row.id === cron)?.active).toBe(false);
+    expect(result.verificationError).toBeUndefined();
+    expect(result.drift?.operations.map(op => op.type)).toEqual(['activate']);
+  });
+  it.each([{ url: 'http://other.test' }, { database: 'other' }])('fails final drift verification when target moves to %o with no receipts', async moved => {
+    const client = new FakeClient();
+    client.seed('x', { name: 'Before' }, 'fixture.a');
+    const reviewed = await plan([resource('x', 'fixture.a', { name: 'After' })], client.connection());
+    let target = {};
+    client.failure = (method, model) => {
+      if (method === 'write' && model === 'x') target = moved;
+      return undefined;
+    };
+    const connection = { ...client.connection(), identity: async () => ({ url: 'http://fake.test', database: 'fixture', uid: 7, ...target }) };
+    const result = await apply(reviewed, connection);
+    expect(result.ok).toBe(false);
+    expect(result.committed).toBe(1);
+    expect(result.failed).toBe(0);
+    expect(result.recovery).toEqual([]);
+    expect(result.drift).toBeUndefined();
+    expect((result.verificationError as { code?: string } | undefined)?.code).toBe('TARGET_CHANGED');
+  });
   it('retains safety errors and reports skipped work, failed writes and suppressed cron activation', async () => {
     const client = new FakeClient(),
       sink = journal(client);

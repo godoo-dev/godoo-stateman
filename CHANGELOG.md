@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `apply()` now verifies that the target (`url` and `database`) of its internal
+  cron-activation readiness plan and final drift plan still matches the reviewed
+  plan's target, failing with `TARGET_CHANGED` when it differs even when no
+  recovery receipts are present.
 - A definite Odoo application refusal during record creation
   (`OdooValidationError`, `OdooAccessError`, `OdooMissingError`,
   `OdooAuthError`, or an `OdooRpcError` with code `'200'` and an allowlisted
