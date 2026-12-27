@@ -1,4 +1,4 @@
-import { OdooAccessError, OdooRpcError } from '@godoo-dev/client';
+import { classifyOdooRpcError } from './client-errors.js';
 import type { Inspection, InspectedResource } from './inspect.js';
 import { isLookupRef, isResourceRef } from './dsl/types.js';
 import { assertId, copy, digest, domain, fail, identity, record, xmlid } from './state-utils.js';
@@ -120,9 +120,10 @@ async function readFields(ctx: PlanContext, model: string): Promise<Record<strin
   try {
     result = await ctx.connection.client.call(model, 'fields_get', [], { attributes: schemaAttributes, context: ctx.context });
   } catch (cause) {
-    if (cause instanceof OdooAccessError)
+    const classified = classifyOdooRpcError(cause);
+    if (classified?.kind === 'OdooAccessError')
       throw new StateError('METADATA_INACCESSIBLE', `Permission denied reading schema for ${model}; model/field availability is unknown`, { cause });
-    if (cause instanceof OdooRpcError && cause.data?.name === 'builtins.KeyError' && Array.isArray(cause.data.arguments) && cause.data.arguments[0] === model)
+    if (classified?.kind === 'OdooRpcError' && classified.exceptionName === 'builtins.KeyError' && classified.firstArgument === model)
       throw new StateError('MODEL_MISSING', `Model ${model} is unavailable`, { cause });
     throw cause;
   }

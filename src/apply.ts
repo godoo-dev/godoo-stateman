@@ -1,13 +1,5 @@
-import {
-  OdooAccessError,
-  OdooAuthError,
-  OdooMissingError,
-  OdooNetworkError,
-  OdooProtocolError,
-  OdooRpcError,
-  OdooValidationError,
-  documentSave,
-} from '@godoo-dev/client';
+import { documentSave } from '@godoo-dev/client';
+import { classifyOdooRpcError } from './client-errors.js';
 import { plan } from './plan.js';
 import { isResourceRef } from './dsl/types.js';
 import { assertId, copy, digest, equal, fail, planTarget, resolveRefs, xmlid } from './state-utils.js';
@@ -49,13 +41,20 @@ const definiteRefusalExceptions = new Set([
   'psycopg2.errors.UniqueViolation',
 ]);
 
+const definiteRefusalKinds = new Set(['OdooValidationError', 'OdooAccessError', 'OdooMissingError', 'OdooAuthError']);
+
 // atlas: base/rpc-error-data-keys
 // Odoo 18 returns JSON-RPC error.code 200 and Odoo 19 returns 0 (stringified by @godoo-dev/client).
 function isDefiniteCreateRefusal(error: unknown): boolean {
-  if (error instanceof OdooValidationError || error instanceof OdooAccessError || error instanceof OdooMissingError || error instanceof OdooAuthError)
-    return true;
-  if (!(error instanceof OdooRpcError) || error instanceof OdooNetworkError || error instanceof OdooProtocolError) return false;
-  return (error.code === '200' || error.code === '0') && typeof error.data?.name === 'string' && definiteRefusalExceptions.has(error.data.name);
+  const classified = classifyOdooRpcError(error);
+  if (!classified) return false;
+  if (definiteRefusalKinds.has(classified.kind)) return true;
+  if (classified.kind !== 'OdooRpcError') return false;
+  return (
+    (classified.code === '200' || classified.code === '0') &&
+    typeof classified.exceptionName === 'string' &&
+    definiteRefusalExceptions.has(classified.exceptionName)
+  );
 }
 
 class ApplyRun {

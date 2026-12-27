@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Classify `@godoo-dev/client` RPC errors reliably across `tsx` module namespaces
+  and duplicate package copies, so CLI `apply` transitions definite create
+  refusals to `state: 'refused'` and CLI `plan` translates `OdooAccessError` and
+  missing-model `builtins.KeyError` into `METADATA_INACCESSIBLE` and
+  `MODEL_MISSING` while keeping transport, protocol, rate-limit, proxy,
+  operational and unrecognized errors fail-closed.
+
 ## 0.5.0
 
 - `apply()` now verifies that the target (`url` and `database`) of its internal
