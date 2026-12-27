@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0
+
 - `apply()` now verifies that the target (`url` and `database`) of its internal
   cron-activation readiness plan and final drift plan still matches the reviewed
   plan's target, failing with `TARGET_CHANGED` when it differs even when no
