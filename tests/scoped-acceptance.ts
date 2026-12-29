@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { apply, companyValues, drift, exact, lookup, plan, ref, resource, translated } from '@godoo-dev/stateman';
-import type { RecoveryReceipt, Row } from '@godoo-dev/stateman';
+import type { Row } from '@godoo-dev/stateman';
 import { scopedStore } from './scoped-client.js';
 
 /** Also executed unchanged against the tarball in an isolated typed consumer. */
@@ -27,21 +27,13 @@ export async function scopedAcceptance() {
   assert.equal((await apply(await plan(definitions(exact([a])), store.connection(), { context }), store.connection())).committed, 0);
   assert.equal((await apply(await plan(definitions(exact([])), store.connection(), { context }), store.connection())).ok, true);
   assert.deepEqual(store.data.x.find(row => row.id === record)!.items, []);
-  const receipts: RecoveryReceipt[] = [];
-  const journal = {
-    save: async (receipt: RecoveryReceipt) => {
-      const index = receipts.findIndex(r => r.externalId === receipt.externalId);
-      if (index < 0) receipts.push(receipt);
-      else receipts[index] = receipt;
-    },
-  };
   const freshTargets = [resource('x', 'scope.shared', { items: exact([ref('scope.new')]) }), resource('x', 'scope.new', { name: 'New target' })];
   store.failure = (_method, _model, values) => (values?.items ? new Error('link refused') : undefined);
-  const partial = await apply(await plan(freshTargets, store.connection(), { context }), store.connection(), { journal });
+  const partial = await apply(await plan(freshTargets, store.connection(), { context }), store.connection());
   assert.equal(partial.ok, false);
-  assert.equal(receipts[0].state, 'complete');
+  assert.ok(partial.drift?.bindings['scope.new']);
   store.failure = undefined;
-  assert.equal((await apply(await plan(freshTargets, store.connection(), { context, recovery: receipts }), store.connection(), { journal })).ok, true);
+  assert.equal((await apply(await plan(freshTargets, store.connection(), { context }), store.connection())).ok, true);
   assert.equal(store.data.x.filter(row => row.name === 'New target').length, 1);
 
   // Effective company values, one stable identity, unchanged undeclared C,
@@ -65,8 +57,8 @@ export async function scopedAcceptance() {
     }),
     resource('x', 'scope.account', { name: 'New account' }),
   ];
-  const companyPlan = await plan(desired, store.connection(), { context: combinedContext, recovery: receipts });
-  await assert.rejects(plan(desired, store.connection(), { context: { allowed_company_ids: [companies[0]] }, recovery: receipts }), {
+  const companyPlan = await plan(desired, store.connection(), { context: combinedContext });
+  await assert.rejects(plan(desired, store.connection(), { context: { allowed_company_ids: [companies[0]] } }), {
     code: 'EXACT_VISIBILITY',
   });
   assert.deepEqual(
@@ -85,13 +77,13 @@ export async function scopedAcceptance() {
   assert.deepEqual(operation.context?.allowed_company_ids, [companies[1], companies[0], companies[2]]);
   assert.equal(operation.context?.custom, 'base');
   store.effective.set(`x:${record}:property:${companies[1]}`, false);
-  await assert.rejects(apply(companyPlan, store.connection(), { journal }), { code: 'STALE_PLAN' });
+  await assert.rejects(apply(companyPlan, store.connection()), { code: 'STALE_PLAN' });
   store.effective.set(`x:${record}:property:${companies[1]}`, a);
   store.failure = (_method, _model, values) => (values?.property ? new Error('company write refused') : undefined);
-  const failed = await apply(companyPlan, store.connection(), { journal });
+  const failed = await apply(companyPlan, store.connection());
   assert.equal(failed.ok, false);
   store.failure = undefined;
-  const retried = await apply(await plan(desired, store.connection(), { context: combinedContext, recovery: receipts }), store.connection(), { journal });
+  const retried = await apply(await plan(desired, store.connection(), { context: combinedContext }), store.connection());
   assert.equal(retried.ok, true);
   assert.equal(store.data.x.filter(row => row.name === 'New account').length, 1);
   assert.deepEqual(store.data.x.find(row => row.id === record)!.items, [a]);
@@ -99,7 +91,7 @@ export async function scopedAcceptance() {
   assert.equal(store.languages.get(`x:${record}:description:es_ES`), 'Conservar');
   assert.equal(store.effective.get(`x:${record}:property:${companies[0]}`), a);
   assert.equal(store.effective.get(`x:${record}:property:${companies[2]}`), b);
-  assert.equal((await apply(await plan(desired, store.connection(), { context: combinedContext, recovery: receipts }), store.connection())).committed, 0);
+  assert.equal((await apply(await plan(desired, store.connection(), { context: combinedContext }), store.connection())).committed, 0);
   const reset = [resource('x', 'scope.shared', { property: companyValues([{ company: companies[1], value: false }]) })];
   assert.equal((await apply(await plan(reset, store.connection(), { context }), store.connection())).ok, true);
   assert.equal(store.effective.get(`x:${record}:property:${companies[1]}`), false);

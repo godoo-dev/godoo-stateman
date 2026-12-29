@@ -1,6 +1,3 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   OdooAccessError,
@@ -13,20 +10,10 @@ import {
   OdooTimeoutError,
   OdooValidationError,
 } from '@godoo-dev/client';
-import { apply, children, drift, inspectResources, lookup, openRecoveryJournal, plan, ref, resource } from '../src/index.js';
-import type { RecoveryReceipt, ResourceDefinition } from '../src/index.js';
+import { apply, children, drift, inspectResources, lookup, plan, ref, resource } from '../src/index.js';
+import type { ResourceDefinition } from '../src/index.js';
 import { FakeClient } from './fake-client.js';
 
-function journal(client: FakeClient) {
-  const receipts = new Map<string, RecoveryReceipt>();
-  return {
-    receipts,
-    async save(receipt: RecoveryReceipt) {
-      client.events.push(`save:${receipt.state}`);
-      receipts.set(receipt.externalId, structuredClone(receipt));
-    },
-  };
-}
 function representative(): ResourceDefinition[] {
   const category = resource('document.page', 'fixture.category', { name: 'Category' });
   const tag = resource('document.page.tag', 'fixture.tag', { name: 'Managed tag' });
@@ -63,14 +50,13 @@ describe('concrete resource planning and convergence', () => {
     const client = new FakeClient();
     client.seed('document.page.tag', { name: 'Manual tag' });
     const resources = representative(),
-      connection = client.connection(),
-      sink = journal(client);
+      connection = client.connection();
     const reviewed = await plan(resources, connection, { requiredAddons: ['project'] });
     expect(await plan([...resources].reverse(), connection, { requiredAddons: ['project'] })).toEqual(reviewed);
     expect(client.mutations).toEqual([]);
     expect(reviewed.operations.at(-1)?.type).toBe('activate');
     expect(reviewed.operations.filter(op => op.type === 'create').every(op => !op.id)).toBe(true);
-    const result = await apply(JSON.parse(JSON.stringify(reviewed)), connection, { journal: sink });
+    const result = await apply(JSON.parse(JSON.stringify(reviewed)), connection);
     expect(
       result.ok,
       result.results
@@ -79,7 +65,7 @@ describe('concrete resource planning and convergence', () => {
         .join('\n'),
     ).toBe(true);
     expect(result.drift?.operations).toEqual([]);
-    expect(client.events.slice(0, 4)).toEqual(['save:pending', 'create:project.project', 'save:record-created', 'create:ir.model.data']);
+    expect(client.events.slice(0, 2)).toEqual(['create:project.project', 'create:ir.model.data']);
     expect(client.mutations.at(-1)).toMatchObject({ model: 'ir.cron', values: { active: true } });
     const project = client.data['project.project'][0],
       stage = client.data['project.task.type'][0];
@@ -98,8 +84,7 @@ describe('concrete resource planning and convergence', () => {
     expect((await drift(inspection, connection)).converged).toBe(true);
   });
   it('resolves same-model and recursive JSON references without changing symbolic input', async () => {
-    const client = new FakeClient(),
-      sink = journal(client);
+    const client = new FakeClient();
     const defs = [
       resource('x', 'fixture.root', { name: 'Root' }),
       resource('x', 'fixture.child', {
@@ -109,7 +94,7 @@ describe('concrete resource planning and convergence', () => {
         items: [ref('fixture.root')],
       }),
     ];
-    const result = await apply(await plan(defs, client.connection()), client.connection(), { journal: sink });
+    const result = await apply(await plan(defs, client.connection()), client.connection());
     expect(result.ok).toBe(true);
     const [root, child] = client.data.x;
     expect(child.parent_id).toBe(root.id);
@@ -143,7 +128,7 @@ describe('concrete resource planning and convergence', () => {
     ];
     const call = vi.spyOn(client, 'call');
     client.failure = (_method, _model, values) => (values?.items ? new Error('Rejected link') : undefined);
-    const result = await apply(await plan(defs, client.connection()), client.connection(), { journal: journal(client) });
+    const result = await apply(await plan(defs, client.connection()), client.connection());
     expect(call.mock.calls.filter(([, method]) => method === 'web_save').map(([, , args]) => args)).toEqual([
       [[first], { name: 'Committed' }],
       [[second], { name: 'After', items: [[4, tag, 0]] }],
@@ -168,7 +153,7 @@ describe('concrete resource planning and convergence', () => {
         ]),
       }),
     ];
-    const result = await apply(await plan(defs, client.connection()), client.connection(), { journal: journal(client) });
+    const result = await apply(await plan(defs, client.connection()), client.connection());
     expect(result.ok).toBe(true);
     expect(client.data['project.task']).toHaveLength(2);
     const managed = client.data['project.task'].find(row => row.id !== manual)!;
@@ -271,7 +256,7 @@ describe('identity, adoption and ownership', () => {
   });
 });
 
-describe('stale plans and recoverable partial RPCs', () => {
+describe('stale plans and partial RPCs', () => {
   it('rejects modified, earlier-format and stale plans before writes', async () => {
     const client = new FakeClient();
     client.seed('x', { name: 'Before' }, 'fixture.x');
@@ -287,22 +272,57 @@ describe('stale plans and recoverable partial RPCs', () => {
     await expect(apply(reviewed, client.connection())).rejects.toMatchObject({ code: 'STALE_PLAN' });
     expect(client.mutations).toEqual([]);
   });
-  it('targets the URL and database, whichever user plans, applies or recovers', async () => {
-    const client = new FakeClient(),
-      sink = journal(client);
+  it('uses the live binding after a database refresh and rejects the pre-refresh plan', async () => {
+    const client = new FakeClient();
+    const connection = client.connection();
+    const desired = [resource('x', 'fixture.product', { name: 'Updated' })];
+    client.nextId = 319;
+    client.seed('x', { name: 'Original' }, 'fixture.product');
+    const old = await plan(desired, connection);
+    expect(old.bindings['fixture.product']).toBe(319);
+    client.nextId = 322;
+    client.data['ir.model.data'][0].res_id = client.seed('x', { name: 'Original' });
+    await expect(apply(old, connection)).rejects.toMatchObject({ code: 'STALE_PLAN' });
+    expect(client.mutations).toEqual([]);
+    const fresh = await plan(desired, connection);
+    expect(fresh.operations).toMatchObject([{ type: 'update', id: 322 }]);
+    expect((await apply(fresh, connection)).ok).toBe(true);
+    expect(client.data.x).toMatchObject([
+      { id: 319, name: 'Original' },
+      { id: 322, name: 'Updated' },
+    ]);
+    expect((await drift(desired, connection)).converged).toBe(true);
+  });
+
+  it('rejects untyped recovery options before planning or serializing them', async () => {
+    const connection = new FakeClient().connection();
+    const identity = vi.spyOn(connection, 'identity');
+    await expect(plan([], connection, JSON.parse('{"recovery":[]}'))).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    expect(identity).not.toHaveBeenCalled();
+  });
+
+  it('orders mixed-case and punctuation in the rendered plan by code unit', async () => {
+    const client = new FakeClient();
+    client.schema.x.Z = { type: 'char' };
+    const input = ['fixture.a', 'fixture._', 'fixture.Z'].map(id => resource('x', id, { name: id, Z: 'value' }));
+    const reviewed = await plan(input, client.connection());
+    expect(reviewed.input.resources.map(r => r.externalId)).toEqual(['fixture.Z', 'fixture._', 'fixture.a']);
+    expect(Object.keys(reviewed.operations[0].values)).toEqual(['Z', 'name']);
+    expect((await apply(JSON.parse(JSON.stringify(reviewed)), client.connection())).ok).toBe(true);
+  });
+
+  it('targets the URL and database, whichever user plans, applies or checks drift', async () => {
+    const client = new FakeClient();
     const resources = [resource('x', 'fixture.a', { name: 'A' })];
     const reviewed = await plan(resources, client.connection());
     expect(reviewed.target).toEqual({ url: 'http://fake.test', database: 'fixture' });
     client.uid = 8;
-    expect((await apply(reviewed, client.connection(), { journal: sink })).ok).toBe(true);
+    expect((await apply(reviewed, client.connection())).ok).toBe(true);
     client.uid = 9;
-    // A receipt saved by an earlier version still names a user.
-    const recovery = [...sink.receipts.values()].map(receipt => ({ ...receipt, target: { ...receipt.target, uid: 7 } }));
-    expect((await drift(resources, client.connection(), { recovery })).converged).toBe(true);
+    expect((await drift(resources, client.connection())).converged).toBe(true);
   });
   it.each([{ url: 'http://other.test' }, { database: 'other' }])('stops when the connection moves to %o during apply', async moved => {
-    const client = new FakeClient(),
-      sink = journal(client);
+    const client = new FakeClient();
     const reviewed = await plan([resource('x', 'fixture.a', {}), resource('x', 'fixture.b', {})], client.connection());
     let target = {};
     client.failure = (_method, model) => {
@@ -310,7 +330,7 @@ describe('stale plans and recoverable partial RPCs', () => {
       return undefined;
     };
     const connection = { ...client.connection(), identity: async () => ({ url: 'http://fake.test', database: 'fixture', uid: 7, ...target }) };
-    const result = await apply(reviewed, connection, { journal: sink });
+    const result = await apply(reviewed, connection);
     expect(result.results.map(entry => [entry.status, (entry.error as { code?: string } | undefined)?.code])).toEqual([
       ['committed', undefined],
       ['failed', 'TARGET_CHANGED'],
@@ -338,7 +358,6 @@ describe('stale plans and recoverable partial RPCs', () => {
     };
     const result = await apply(reviewed, connection);
     expect(result.ok).toBe(false);
-    expect(result.recovery).toEqual([]);
     expect(result.results.map(entry => [entry.operation.type, entry.status, (entry.error as { code?: string } | undefined)?.code, entry.partial])).toEqual([
       ['deactivate', 'committed', undefined, undefined],
       ['update', 'committed', undefined, undefined],
@@ -348,7 +367,7 @@ describe('stale plans and recoverable partial RPCs', () => {
     expect(result.verificationError).toBeUndefined();
     expect(result.drift?.operations.map(op => op.type)).toEqual(['activate']);
   });
-  it.each([{ url: 'http://other.test' }, { database: 'other' }])('fails final drift verification when target moves to %o with no receipts', async moved => {
+  it.each([{ url: 'http://other.test' }, { database: 'other' }])('fails final drift verification when target moves to %o', async moved => {
     const client = new FakeClient();
     client.seed('x', { name: 'Before' }, 'fixture.a');
     const reviewed = await plan([resource('x', 'fixture.a', { name: 'After' })], client.connection());
@@ -362,58 +381,56 @@ describe('stale plans and recoverable partial RPCs', () => {
     expect(result.ok).toBe(false);
     expect(result.committed).toBe(1);
     expect(result.failed).toBe(0);
-    expect(result.recovery).toEqual([]);
     expect(result.drift).toBeUndefined();
     expect((result.verificationError as { code?: string } | undefined)?.code).toBe('TARGET_CHANGED');
   });
   it('retains safety errors and reports skipped work, failed writes and suppressed cron activation', async () => {
-    const client = new FakeClient(),
-      sink = journal(client);
+    const client = new FakeClient();
     const blocked = new OdooSafetyError({ name: 'odoo.create', level: 'WRITE', model: 'x', description: 'blocked' });
     client.failure = (_method, model) => (model === 'x' ? blocked : undefined);
     const result = await apply(
       await plan([resource('x', 'fixture.a', {}), resource('x', 'fixture.b', {}, { dependsOn: ['fixture.a'] })], client.connection()),
       client.connection(),
-      { journal: sink, stopOnError: false },
+      { stopOnError: false },
     );
     expect(result.ok).toBe(false);
     expect(result.results[0].error).toBe(blocked);
-    expect(sink.receipts.get('fixture.a')?.state).toBe('pending');
+    expect(result.results[0].partial).toBe(true);
     expect(result.skipped).toBe(1);
     const other = new FakeClient();
     other.seed('document.page.tag', { name: 'Manual tag' });
     const inspection = await inspectResources(representative());
     inspection.resources.find(r => r.externalId === 'fixture.action')!.values.state = 'invalid';
-    const rejected = await apply(await plan(inspection, other.connection()), other.connection(), { journal: journal(other), stopOnError: false });
+    const rejected = await apply(await plan(inspection, other.connection()), other.connection(), { stopOnError: false });
     expect(rejected.ok).toBe(false);
     expect(rejected.failed).toBeGreaterThan(0);
     expect(rejected.results.find(r => r.operation.type === 'activate')?.status).toBe('skipped');
     expect(other.data['ir.cron']?.every(row => row.active === false) ?? true).toBe(true);
   });
-  it('persists created IDs before XML-ID writes, retries adoption without duplicate create and rejects uncertain pending receipts', async () => {
-    const client = new FakeClient(),
-      sink = journal(client),
-      defs = [resource('x', 'fixture.x', { name: 'One' })];
-    client.failure = (_method, model) => (model === 'ir.model.data' ? new Error('identity write rejected') : undefined);
-    const reviewed = await plan(defs, client.connection());
-    await expect(apply(reviewed, client.connection())).rejects.toMatchObject({ code: 'RECOVERY_JOURNAL_REQUIRED' });
-    const first = await apply(reviewed, client.connection(), { journal: sink });
+  it('reports the created ID when registration fails and adopts it only on explicit lookup', async () => {
+    const client = new FakeClient();
+    const connection = client.connection();
+    const dependent = resource('x', 'fixture.child', { parent_id: ref('fixture.root') });
+    const input = [resource('x', 'fixture.root', { name: 'One' }), dependent];
+    client.failure = (_method, model) => (model === 'ir.model.data' ? new OdooAccessError('registration denied') : undefined);
+    const first = await apply(await plan(input, connection), connection, { stopOnError: false });
     expect(first.ok).toBe(false);
-    expect(first.results[0]).toMatchObject({ status: 'failed', partial: true, id: 1 });
-    expect(sink.receipts.get('fixture.x')).toMatchObject({ state: 'record-created', id: 1 });
-    expect(client.events).toEqual(['save:pending', 'create:x', 'save:record-created', 'create:ir.model.data']);
-    await expect(plan(defs, client.connection(), { recovery: [{ ...first.recovery[0], model: 'ir.actions.server' }] })).rejects.toMatchObject({
-      code: 'RECOVERY_COLLISION',
-    });
+    expect(first.results).toMatchObject([{ status: 'failed', partial: true, id: 1 }, { status: 'skipped' }]);
+    expect(client.events).toEqual(['create:x', 'create:ir.model.data']);
+    // Without an XML ID or explicit lookup, a retry would create a duplicate.
+    expect(first.drift?.operations[0].type).toBe('create');
     client.failure = undefined;
-    const retry = await plan(defs, client.connection(), { recovery: [...sink.receipts.values()] });
-    expect(retry.operations[0].type).toBe('adopt');
-    expect(retry.operations.some(op => op.type === 'create')).toBe(false);
-    expect((await apply(retry, client.connection(), { journal: sink })).ok).toBe(true);
-    expect(client.data.x).toHaveLength(1);
-    const pending = { ...first.recovery[0], state: 'pending' as const, id: undefined };
-    await expect(plan(defs, client.connection(), { recovery: [pending] })).rejects.toMatchObject({ code: 'RECOVERY_REQUIRED' });
+    const verified = resource('x', 'fixture.root', { name: 'One', _ref: lookup('x', { id: 1 }) });
+    const retry = await plan([verified, dependent], connection);
+    expect(retry.operations).toMatchObject([
+      { type: 'adopt', id: 1 },
+      { type: 'create', externalId: 'fixture.child' },
+    ]);
+    expect((await apply(retry, connection)).ok).toBe(true);
+    expect(client.data.x.filter(row => row.name === 'One')).toHaveLength(1);
+    expect((await drift(input, connection)).converged).toBe(true);
   });
+
   it.each([
     ['validation', () => new OdooValidationError('missing required field')],
     ['access', () => new OdooAccessError('create denied')],
@@ -421,42 +438,23 @@ describe('stale plans and recoverable partial RPCs', () => {
     ['auth', () => new OdooAuthError('access denied')],
     ['server exception rpc (200)', () => new OdooRpcError('unique constraint violated', { code: '200', data: { name: 'psycopg2.errors.UniqueViolation' } })],
     ['server exception rpc (0)', () => new OdooRpcError('unique constraint violated', { code: '0', data: { name: 'psycopg2.errors.UniqueViolation' } })],
-  ])('marks definite %s create refusals as refused so subsequent plan and apply succeed', async (_label, makeError) => {
-    const dir = await mkdtemp(join(tmpdir(), 'stateman-refused-'));
-    try {
-      const client = new FakeClient(),
-        defs = [resource('x', 'fixture.x', { name: 'One' })];
-      client.failure = (method, model) => (method === 'create' && model === 'x' ? makeError() : undefined);
-      const firstJournal = await openRecoveryJournal(join(dir, 'journal.json'));
-      let failed;
-      try {
-        failed = await apply(await plan(defs, client.connection()), client.connection(), { journal: firstJournal });
-      } finally {
-        await firstJournal.close();
-      }
-      expect(failed.ok).toBe(false);
-      expect(failed.results[0]).toMatchObject({ status: 'failed', partial: false });
-      expect(failed.recovery).toEqual([expect.objectContaining({ externalId: 'fixture.x', state: 'refused' })]);
-      expect(failed.recovery[0].id).toBeUndefined();
-      expect(failed.verificationError).toBeUndefined();
-      expect(failed.drift?.operations.map(op => op.type)).toEqual(['create']);
-      expect(client.events).toEqual(['create:x']);
-      client.failure = undefined;
-      const retryJournal = await openRecoveryJournal(join(dir, 'journal.json'));
-      try {
-        expect(retryJournal.receipts).toEqual(failed.recovery);
-        const retryPlan = await plan(defs, client.connection(), { recovery: retryJournal.receipts });
-        expect(retryPlan.operations.map(op => op.type)).toEqual(['create']);
-        const retried = await apply(retryPlan, client.connection(), { journal: retryJournal });
-        expect(retried.ok).toBe(true);
-        expect(retryJournal.receipts[0]).toMatchObject({ externalId: 'fixture.x', state: 'complete', id: 1 });
-      } finally {
-        await retryJournal.close();
-      }
-      expect(client.data.x).toHaveLength(1);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+  ])('reports definite %s create refusals and allows a fresh retry', async (_label, makeError) => {
+    const client = new FakeClient(),
+      defs = [resource('x', 'fixture.x', { name: 'One' })];
+    client.failure = (method, model) => (method === 'create' && model === 'x' ? makeError() : undefined);
+    const failed = await apply(await plan(defs, client.connection()), client.connection());
+    expect(failed.ok).toBe(false);
+    expect(failed.results[0]).toMatchObject({ status: 'failed', partial: false });
+    expect(failed.results[0].id).toBeUndefined();
+    expect(failed.verificationError).toBeUndefined();
+    expect(failed.drift?.operations.map(op => op.type)).toEqual(['create']);
+    expect(client.events).toEqual(['create:x']);
+    client.failure = undefined;
+    const retryPlan = await plan(defs, client.connection());
+    expect(retryPlan.operations.map(op => op.type)).toEqual(['create']);
+    const retried = await apply(retryPlan, client.connection());
+    expect(retried.ok).toBe(true);
+    expect(client.data.x).toHaveLength(1);
   });
   it.each([
     ['network', () => new OdooNetworkError('connection reset', new Error('ECONNRESET'))],
@@ -471,92 +469,15 @@ describe('stale plans and recoverable partial RPCs', () => {
     ['operational rpc (0)', () => new OdooRpcError('connection lost during commit', { code: '0', data: { name: 'psycopg2.OperationalError' } })],
     ['generic python exception rpc', () => new OdooRpcError('post-commit callback failed', { code: '200', data: { name: 'builtins.TypeError' } })],
     ['unknown', () => new Error('unexpected client error')],
-  ])('keeps %s create failures pending and fail-closed', async (_label, makeError) => {
+  ])('reports %s create failures as uncertain', async (_label, makeError) => {
     const client = new FakeClient(),
-      sink = journal(client),
       defs = [resource('x', 'fixture.x', { name: 'One' })];
     client.failure = (method, model) => (method === 'create' && model === 'x' ? makeError() : undefined);
-    const failed = await apply(await plan(defs, client.connection()), client.connection(), { journal: sink });
+    const failed = await apply(await plan(defs, client.connection()), client.connection());
     expect(failed.ok).toBe(false);
     expect(failed.results[0]).toMatchObject({ status: 'failed', partial: true });
-    expect(sink.receipts.get('fixture.x')).toMatchObject({ state: 'pending' });
-    expect(sink.receipts.get('fixture.x')?.id).toBeUndefined();
-    await expect(plan(defs, client.connection(), { recovery: [...sink.receipts.values()] })).rejects.toMatchObject({ code: 'RECOVERY_REQUIRED' });
-  });
-  it('hard-halts, keeps pending receipt and preserves both errors when saving a refused receipt fails', async () => {
-    const client = new FakeClient();
-    const existing = client.seed('x', { name: 'Before' }, 'fixture.z_existing');
-    const refusal = new OdooValidationError('missing required field');
-    const journalError = new Error('disk full');
-    client.failure = (method, model) => (method === 'create' && model === 'x' ? refusal : undefined);
-    const reviewed = await plan([resource('x', 'fixture.a_new', { name: 'New' }), resource('x', 'fixture.z_existing', { name: 'After' })], client.connection());
-    const result = await apply(reviewed, client.connection(), {
-      stopOnError: false,
-      journal: {
-        async save(receipt) {
-          if (receipt.state === 'refused') throw journalError;
-        },
-      },
-    });
-    expect(result.ok).toBe(false);
-    expect(result.results[0]).toMatchObject({ status: 'failed', partial: true, error: { code: 'RECOVERY_JOURNAL_FAILED', cause: { refusal, journalError } } });
-    expect(result.results[1].status).toBe('skipped');
-    expect(result.recovery).toEqual([expect.objectContaining({ externalId: 'fixture.a_new', state: 'pending' })]);
-    expect(client.data.x.find(row => row.id === existing)?.name).toBe('Before');
-  });
-  it('preserves record-created when XML-ID registration fails with an Odoo RPC refusal', async () => {
-    const client = new FakeClient(),
-      sink = journal(client),
-      defs = [resource('x', 'fixture.x', { name: 'One' })];
-    client.failure = (_method, model) => (model === 'ir.model.data' ? new OdooAccessError('ir.model.data denied') : undefined);
-    const failed = await apply(await plan(defs, client.connection()), client.connection(), { journal: sink });
-    expect(failed.ok).toBe(false);
-    expect(failed.results[0]).toMatchObject({ status: 'failed', partial: true, id: 1 });
-    expect(sink.receipts.get('fixture.x')).toMatchObject({ state: 'record-created', id: 1 });
-    client.failure = undefined;
-    const retryPlan = await plan(defs, client.connection(), { recovery: [...sink.receipts.values()] });
-    expect(retryPlan.operations.map(op => op.type)).toEqual(['adopt']);
-  });
-  it('rejects a contradictory refused receipt that carries a record ID', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'stateman-refused-id-'));
-    try {
-      const client = new FakeClient(),
-        defs = [resource('x', 'fixture.x', { name: 'One' })];
-      const existing = client.seed('x', { name: 'One' });
-      const receipt: RecoveryReceipt = {
-        version: 1,
-        target: { url: 'http://fake.test', database: 'fixture' },
-        externalId: 'fixture.x',
-        model: 'x',
-        intent: 'intent',
-        state: 'refused',
-        id: existing,
-      };
-      await expect(plan(defs, client.connection(), { recovery: [receipt] })).rejects.toMatchObject({ code: 'RECOVERY_COLLISION' });
-      const j = await openRecoveryJournal(join(dir, 'journal.json'));
-      try {
-        await j.save(receipt);
-        await expect(j.save({ ...receipt, state: 'pending', id: undefined })).rejects.toMatchObject({ code: 'RECOVERY_CONFLICT' });
-      } finally {
-        await j.close();
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-  it('stops before the next RPC when durable receipt storage fails', async () => {
-    const client = new FakeClient();
-    const result = await apply(await plan([resource('x', 'fixture.x', {})], client.connection()), client.connection(), {
-      journal: {
-        async save(receipt) {
-          if (receipt.state === 'record-created') throw new Error('disk full');
-        },
-      },
-    });
-    expect(result.ok).toBe(false);
-    expect(client.data.x).toHaveLength(1);
-    expect(client.data['ir.model.data']).toBeUndefined();
-    expect(result.recovery[0]).toMatchObject({ state: 'record-created', id: 1 });
+    expect(failed.results[0].id).toBeUndefined();
+    expect(failed.drift?.operations.map(op => op.type)).toEqual(['create']);
   });
   it('fails false write returns and requires fresh convergence instead of equating RPC completion with success', async () => {
     const client = new FakeClient();

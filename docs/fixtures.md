@@ -20,7 +20,7 @@ const fixture = createFixture(inspection, {
 });
 await writeFile('state.fixture.json', serializeFixture(fixture));
 const desired = parseFixture(await readFile('state.fixture.json', 'utf8'));
-// Review plan(desired, connection), then use the ordinary apply/recovery path.
+// Review plan(desired, connection), then use the ordinary apply path.
 ```
 
 Only package sanitized inputs. Exclusions omit named direct fields per model;
@@ -45,15 +45,15 @@ For deliberately selected disposable environments, `seedFixture`
 convenience performs plan, apply and fresh verification using the same engine:
 
 ```ts
-const seeded = await seedFixture(fixture, connection, { journal });
+const seeded = await seedFixture(fixture, connection);
 if (!seeded.ok) throw new Error('Seed incomplete; inspect seeded.result');
 const projectId = seeded.bindings['seed.project'];
 ```
 
-Supply a durable recovery journal and retain it across failures; feed its receipts
-through `plan.recovery` when retrying. `bindings` contains freshly observed target
+Before repeating a failed seed, check for [interrupted creates](index.md#interrupted-creates).
+`bindings` contains freshly observed target
 IDs and is empty if verification failed. `seeded.result` retains committed, failed,
-skipped and recovery details. This convenience writes immediately; use separate
+and skipped operations, including any returned IDs. This convenience writes immediately; use separate
 `plan` and `apply` calls when a human must review the plan first.
 
 Compose it after `startOdoo()` readiness in a TS test fixture. Testcontainers keeps
@@ -61,11 +61,11 @@ its existing convenience data helpers and has no dependency on Stateman. Python
 callers can invoke the installed CLI as a checked subprocess with fixture/plan
 files; do not embed TS evaluation in Python or treat the retained Python reference
 as a second supported engine. Use `stateman load state.fixture.json --fixture` to validate offline, then
-`stateman plan state.fixture.json --fixture --connection ./connection.ts --journal ./journal.json --out ./plan.json`.
+`stateman plan state.fixture.json --fixture --connection ./connection.ts --out ./plan.json`.
 Apply the reviewed plan normally; `--fixture` is not accepted for apply. Check
-every subprocess exit status and retain the journal. The required disposable18
+every subprocess exit status. The required disposable18
 check exercises installed fixture round-trip, explicit seeding and repeat no-op
-through the same recovery engine. The Python subprocess example is a caller
+through the same planning and apply engine. The Python subprocess example is a caller
 pattern; it does not establish business or staging acceptance.
 
 
@@ -76,10 +76,10 @@ import subprocess
 
 subprocess.run([
     "/absolute/consumer/node_modules/.bin/stateman", "plan", "state.fixture.json",
-    "--fixture", "--connection", "./connection.ts", "--journal", "./journal.json",
+    "--fixture", "--connection", "./connection.ts",
     "--out", "./reviewed.json",
 ], check=True)
-# Review reviewed.json before invoking apply with the same connection and journal.
+# Review reviewed.json before invoking apply with the same target.
 ```
 
 A nonzero plan/apply exit is failure. For a separate drift subprocess, exit 2

@@ -59,18 +59,20 @@ describe('stateman CLI characterization', () => {
     ['extra positional', ['load', '<area>/resources.mts', 'extra']],
     ['plan without connection', ['plan', '<area>/resources.mts']],
     ['apply with fixture', ['apply', '<area>/plan.json', '--fixture', '--connection', '<area>/connection.mts']],
-    ['apply without journal', ['apply', '<area>/plan.json', '--connection', '<area>/connection.mts']],
-    [
-      'journal equals out',
-      ['plan', '<area>/resources.mts', '--connection', '<area>/connection.mts', '--journal', '<area>/same.json', '--out', '<area>/same.json'],
-    ],
     ['connection without export', ['plan', '<area>/resources.mts', '--connection', '<area>/empty-connection.mts']],
   ])('%s', async (_name, args) => {
     shared.statemanCliClient = new FakeClient();
     expect(await run(args)).toMatchSnapshot();
   });
 
-  it('plans with options and out, applies with a journal, then reports drift', async () => {
+  it('rejects the removed --journal flag', async () => {
+    shared.statemanCliClient = new FakeClient();
+    const result = await run(['plan', '<area>/resources.mts', '--connection', '<area>/connection.mts', '--journal', '<area>/old.json']);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.err).message).toContain('--journal');
+  });
+
+  it('plans with options and out, applies the saved plan, then reports drift', async () => {
     const client = (shared.statemanCliClient = new FakeClient());
     const planned = await run([
       'plan',
@@ -79,8 +81,6 @@ describe('stateman CLI characterization', () => {
       '<area>/connection.mts',
       '--options',
       '<area>/options.json',
-      '--journal',
-      '<area>/journal.json',
       '--out',
       '<area>/plan.json',
     ]);
@@ -90,23 +90,12 @@ describe('stateman CLI characterization', () => {
     expect(await run(['inspect', '<area>/resources.mts'])).toMatchSnapshot('inspect');
     expect(JSON.parse(await readFile(join(area, 'plan.json'), 'utf8')).operations.map((op: { key: string }) => op.key)).toEqual(['cli.root:record']);
     expect(await run(['drift', '<area>/resources.mts', '--connection', '<area>/connection.mts'])).toMatchSnapshot('drift with changes');
-    const applied = await run([
-      'apply',
-      '<area>/plan.json',
-      '--connection',
-      '<area>/connection.mts',
-      '--journal',
-      '<area>/journal.json',
-      '--out',
-      '<area>/result.json',
-    ]);
+    const applied = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--out', '<area>/result.json']);
     expect(applied).toMatchSnapshot('apply');
     expect(JSON.parse(await readFile(join(area, 'result.json'), 'utf8')).ok).toBe(true);
     expect(client.mutations.map(m => `${m.method}:${m.model}`)).toEqual(['create:x', 'create:ir.model.data']);
-    expect(await run(['drift', '<area>/resources.mts', '--connection', '<area>/connection.mts', '--journal', '<area>/journal.json'])).toMatchSnapshot(
-      'converged drift',
-    );
-    const changed = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--journal', '<area>/journal.json']);
+    expect(await run(['drift', '<area>/resources.mts', '--connection', '<area>/connection.mts'])).toMatchSnapshot('converged drift');
+    const changed = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts']);
     expect({ code: changed.code, err: changed.err }).toMatchSnapshot();
   });
 
@@ -114,7 +103,7 @@ describe('stateman CLI characterization', () => {
     const client = (shared.statemanCliClient = new FakeClient());
     await run(['plan', '<area>/resources.mts', '--connection', '<area>/connection.mts', '--out', '<area>/fail-plan.json']);
     client.failure = () => new Error('refused');
-    const failed = await run(['apply', '<area>/fail-plan.json', '--connection', '<area>/connection.mts', '--journal', '<area>/fail-journal.json']);
+    const failed = await run(['apply', '<area>/fail-plan.json', '--connection', '<area>/connection.mts']);
     expect(failed.code).toBe(1);
     expect(JSON.parse(failed.out).ok).toBe(false);
   });

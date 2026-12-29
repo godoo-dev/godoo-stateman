@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Breaking** — Resource planning, apply, drift and fixture seeding are stateless.
+  Remove `--journal`, `PlanOptions.recovery`, `ApplyOptions.journal` and
+  `SeedOptions.journal`. The package no longer exports `RecoveryReceipt`,
+  `RecoveryJournal`, `openRecoveryJournal` or `readRecoveryJournal`.
+  Inspect `ApplyResult.results` instead of `ApplyResult.recovery`.
+- **Breaking** — The CLI rejects `--journal` as an unknown option. Remove
+  `recovery` and `journal` keys from JSON plan options. They cause
+  `INVALID_OPTIONS` on input or `INVALID_PLAN` in a saved plan. Retire handlers
+  for `RECOVERY_*`, `INVALID_JOURNAL`, `JOURNAL_CHANGED` and `PATH_COLLISION`.
+- **Breaking** — Regenerate resource plans in version 3. Apply rejects earlier
+  plans offline. Planner ordering is independent of the process locale.
+  Addon plans stay at version 2 and fixtures at version 1.
+- Investigate unresolved creates before retiring old journals. A create can
+  commit before XML-ID registration. A blind retry can duplicate the record.
+  Check Odoo and use an explicit lookup to adopt a verified unbound record.
+
 ## 0.5.1
 
 - Classify `@godoo-dev/client` RPC errors reliably across `tsx` module namespaces

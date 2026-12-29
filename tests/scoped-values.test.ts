@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { apply, companyValues, exact, inspectResources, lookup, plan, ref, resource, translated } from '@godoo-dev/stateman';
-import type { CompanyValue, RecoveryReceipt } from '@godoo-dev/stateman';
+import type { CompanyValue } from '@godoo-dev/stateman';
 import { scopedAcceptance, standardContextAcceptance } from './scoped-acceptance.js';
 import { scopedStore } from './scoped-client.js';
 
 describe('scoped relation and company values', () => {
   it.each([18, 19] as const)('qualifies the bounded accounting display context on Odoo %s', standardContextAcceptance);
-  it('reconciles exact sets and company values through failure/recovery', scopedAcceptance);
+  it('reconciles exact sets and company values through failure and retry', scopedAcceptance);
   it.each(['missing-context', 'partial-companies', 'field-context', 'record-rule', 'target-hidden', 'non-m2m', 'competing-context'] as const)(
     'refuses unsafe exact visibility: %s',
     async kind => {
@@ -320,14 +320,8 @@ describe('scoped relation and company values', () => {
     expect(reviewed.resources).toHaveLength(4);
     const dependent = reviewed.operations.find(op => op.externalId === 'scope.dependent')!;
     expect(dependent.dependsOn).toContain(`scope.root:company:property:${managedCompany}`);
-    const receipts: RecoveryReceipt[] = [];
     store.failure = (_method, _model, values) => (values?.property ? new Error('denied') : undefined);
     const failed = await apply(reviewed, store.connection(), {
-      journal: {
-        save: async receipt => {
-          receipts.push(receipt);
-        },
-      },
       stopOnError: false,
     });
     expect(failed.results.find(result => result.operation.externalId === 'scope.dependent')?.status).toBe('skipped');
@@ -395,18 +389,12 @@ it('suppresses server M2M defaults only for exact creates', async () => {
   const defaultTarget = store.seed('x', { name: 'Server default' });
   const seed = store.seed.bind(store);
   store.seed = (model, values, externalId) => seed(model, model === 'x' ? { items: [defaultTarget], ...values } : values, externalId);
-  const receipts: RecoveryReceipt[] = [];
-  const journal = {
-    save: async (receipt: RecoveryReceipt) => {
-      receipts.push(receipt);
-    },
-  };
   for (const [id, value, expected] of [
     ['scope.exact', exact([]), []],
     ['scope.linked', exact([defaultTarget]), [defaultTarget]],
     ['scope.additive', [], [defaultTarget]],
   ] as const) {
-    const result = await apply(await plan([resource('x', id, { items: value })], store.connection(), { context }), store.connection(), { journal });
+    const result = await apply(await plan([resource('x', id, { items: value })], store.connection(), { context }), store.connection());
     expect(result.ok).toBe(true);
     const record = result.drift!.bindings[id];
     expect(store.data.x.find(row => row.id === record)!.items).toEqual(expected);

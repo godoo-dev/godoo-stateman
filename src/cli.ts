@@ -8,7 +8,6 @@ import { loadResources } from './inspect.js';
 import { parseFixture } from './fixtures.js';
 import { plan, drift } from './plan.js';
 import { apply, verifyReviewedPlan } from './apply.js';
-import { openRecoveryJournal, readRecoveryJournal } from './journal.js';
 import { evaluatePolicy, loadPolicy } from './policy.js';
 import type { PolicyInput } from './policy.js';
 import { lintInspection, parseSchemaSnapshot } from './lint.js';
@@ -16,12 +15,12 @@ import { lintSafeEval } from './lint-safe-eval.js';
 import type { Inspection } from './inspect.js';
 import type { PlanOptions, StateConnection } from './state-types.js';
 import { StateError } from './state-types.js';
-import { equal } from './state-utils.js';
+import { checkPlanOptions } from './state-utils.js';
 
 const help = `Usage: stateman <load|inspect> <file-or-directory> [--content-root <directory>] [--fixture]
        stateman lint <file-or-directory> [--content-root <directory>] [--fixture] [--schema <snapshot.json>] [--python <executable> [--odoo-major <18|19>]]
-       stateman <plan|drift> <file-or-directory> --connection <module> [--policy <module>] [--options <json>] [--journal <json>] [--out <json>] [--fixture]
-       stateman apply <reviewed-plan.json> --connection <module> --journal <json> [--policy <module>]
+       stateman <plan|drift> <file-or-directory> --connection <module> [--policy <module>] [--options <json>] [--out <json>] [--fixture]
+       stateman apply <reviewed-plan.json> --connection <module> [--policy <module>]
        stateman --help
 
 Loads trusted TypeScript/ESM modules with ordinary filesystem/network privileges.
@@ -29,7 +28,7 @@ Loads trusted TypeScript/ESM modules with ordinary filesystem/network privileges
 or connection. That module owns credentials/authentication and retains client safety.
 Plans serialize rendered input and observed target assumptions; apply revalidates them.
 Plan exits 0; drift exits 0 when converged, 2 for differences; errors/apply failure exit 1.
-Apply requires a durable journal for record creation; retain it across crashes and retries.
+After an interrupted create, check Odoo for an unbound record before retrying.
 --policy selects a trusted module exporting a policy function as default or policy.
 It receives a detached copy of the rendered input and options (and, for apply, the
 verified saved plan) before the connection module is loaded; a denial stops the run.
@@ -62,7 +61,6 @@ type CliValues = {
   python?: string;
   'odoo-major'?: string;
   options?: string;
-  journal?: string;
   out?: string;
 };
 const offlineCommands = ['load', 'inspect', 'lint'];
@@ -82,7 +80,6 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
         python: { type: 'string' },
         'odoo-major': { type: 'string' },
         options: { type: 'string' },
-        journal: { type: 'string' },
         out: { type: 'string' },
       },
     });
@@ -103,7 +100,6 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
       return 0;
     }
     if (command === 'lint') return await lintCommand(input!, values);
-    checkJournal(command, path, values);
     if (command === 'apply') return await applyCommand(path, values);
     const options: PlanOptions = values.options ? (JSON.parse(await readFile(values.options, 'utf8')) as PlanOptions) : {};
     return await planCommand(command, input!, options, values);
@@ -134,15 +130,6 @@ function checkSafeEvalFlags(command: string, values: CliValues): void {
   if (major !== undefined && python === undefined) throw new StateError('USAGE', '--odoo-major requires --python');
 }
 
-function checkJournal(command: string, path: string, values: CliValues): void {
-  if (command === 'apply' && !values.journal) throw new StateError('RECOVERY_JOURNAL_REQUIRED', 'Apply requires an explicit --journal path');
-  if (
-    values.journal &&
-    [path, values.connection, values.policy, values.options, values.out].some(other => other && resolve(other) === resolve(values.journal!))
-  )
-    throw new StateError('PATH_COLLISION', 'Journal must have its own path, separate from inputs and output');
-}
-
 // Security gate: the policy decides on offline evidence strictly before the
 // connection module (and its credentials) is loaded.
 async function checkPolicy(values: CliValues, input: PolicyInput): Promise<void> {
@@ -152,22 +139,15 @@ async function checkPolicy(values: CliValues, input: PolicyInput): Promise<void>
 async function applyCommand(path: string, values: CliValues): Promise<number> {
   const reviewed: unknown = JSON.parse(await readFile(path, 'utf8'));
   verifyReviewedPlan(reviewed);
-  const journal = await openRecoveryJournal(values.journal!);
-  try {
-    if (!equal(journal.receipts, reviewed.options?.recovery ?? []))
-      throw new StateError('JOURNAL_CHANGED', 'Journal receipts differ from this reviewed plan; re-plan with --journal before applying');
-    await checkPolicy(values, { command: 'apply', input: reviewed.input, options: reviewed.options, plan: reviewed });
-    const connection = await connectionFrom(values.connection!);
-    const result = await apply(reviewed, connection, { journal });
-    await emit(result, values.out);
-    return result.ok ? 0 : 1;
-  } finally {
-    await journal.close();
-  }
+  await checkPolicy(values, { command: 'apply', input: reviewed.input, options: reviewed.options, plan: reviewed });
+  const connection = await connectionFrom(values.connection!);
+  const result = await apply(reviewed, connection);
+  await emit(result, values.out);
+  return result.ok ? 0 : 1;
 }
 
 async function planCommand(command: string, input: Inspection, options: PlanOptions, values: CliValues): Promise<number> {
-  if (values.journal) options.recovery = await readRecoveryJournal(values.journal);
+  checkPlanOptions(options);
   await checkPolicy(values, { command: command as 'plan' | 'drift', input, options });
   const connection = await connectionFrom(values.connection!);
   const result = command === 'drift' ? await drift(input, connection, options) : await plan(input, connection, options);

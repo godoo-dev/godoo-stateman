@@ -214,13 +214,7 @@ try {
     writeFileSync(path, JSON.stringify(result, null, 2) + '\n');
   } catch {}
   try {
-    for (const name of [
-      'reference-cli-create-plan.json',
-      'reference-cli-recovery.json',
-      'reference-fault-recovery.json',
-      'reference-fault-partial-receipts.json',
-      'reference-proof.json',
-    ]) {
+    for (const name of ['reference-cli-create-plan.json', 'reference-proof.json']) {
       if (existsSync(join(consumer, name))) copyFileSync(join(consumer, name), join(artifactDir, 'odoo' + major + '-' + name));
     }
   } finally {

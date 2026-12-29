@@ -322,7 +322,7 @@ describe('apply() characterization', () => {
       if (model === 'x') client.seed('ir.model.data', { module: 'a', name: 'one', model: 'x', res_id: id + 50, noupdate: true });
       return id;
     };
-    const result = await apply(reviewed, client.connection(), { journal: { save: async () => undefined } });
+    const result = await apply(reviewed, client.connection());
     expect(result.results.map(r => ({ status: r.status, code: (r.error as { code?: string })?.code, message: (r.error as Error)?.message }))).toMatchSnapshot();
   });
   it('accepts an XML-ID binding that already points to the created record', async () => {
@@ -334,7 +334,7 @@ describe('apply() characterization', () => {
       if (model === 'x') client.seed('ir.model.data', { module: 'a', name: 'one', model: 'x', res_id: id, noupdate: true });
       return id;
     };
-    const result = await apply(reviewed, client.connection(), { journal: { save: async () => undefined } });
+    const result = await apply(reviewed, client.connection());
     expect({ ok: result.ok, statuses: result.results.map(r => r.status), mutations: client.mutations.map(m => `${m.method}:${m.model}`) }).toMatchSnapshot();
   });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { apply, children, companyValues, computedField, exact, lookup, plan, ref, resource } from '../src/index.js';
-import type { RecoveryReceipt } from '../src/index.js';
 import { fieldValueIssue } from '../src/field-validation.js';
 import { FakeClient } from './fake-client.js';
 import { fieldFixture } from './fields-client.js';
@@ -131,13 +130,9 @@ describe('computedField() with realistic readonly ir.model.fields.state metadata
 
   it('plans, applies and converges', async () => {
     const fake = fixture();
-    const receipts: RecoveryReceipt[] = [];
-    const journal = {
-      save: async (receipt: RecoveryReceipt) => void receipts.splice(0, receipts.length, ...receipts.filter(r => r.externalId !== receipt.externalId), receipt),
-    };
     const input = [computedField('x', 'v.total', values)];
-    expect((await apply(await plan(input, fake.connection()), fake.connection(), { journal })).ok).toBe(true);
-    expect((await plan(input, fake.connection(), { recovery: receipts })).operations).toEqual([]);
+    expect((await apply(await plan(input, fake.connection()), fake.connection())).ok).toBe(true);
+    expect((await plan(input, fake.connection())).operations).toEqual([]);
   });
 
   it('still rejects any other write to the readonly state field', async () => {

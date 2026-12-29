@@ -95,7 +95,7 @@ const allowedFieldValues = new Set([
   'translate',
 ]);
 
-/** Guard all binding paths, including XML IDs and recovered IDs, before authored-field reads. */
+/** Guard all binding paths, including XML IDs and explicit adoption, before authored-field reads. */
 export async function protectComputedFields(
   resources: InspectedResource[],
   bindings: Record<string, number>,

@@ -138,19 +138,6 @@ exports[`plan() fail-closed characterization > duplicate company entry on create
 }
 `;
 
-exports[`plan() fail-closed characterization > duplicate receipts 1`] = `
-{
-  "calls": [
-    "["call","x","fields_get",[],{"attributes":["type","relation","relation_field","required","readonly","company_dependent","translate","store","domain","context","selection"],"context":{"active_test":false}}]",
-    "["search_read","ir.model.data",[["module","=","c"],["name","in",["a"]]],{"fields":["id","model","module","name","res_id"],"order":"id","context":{"active_test":false}}]",
-  ],
-  "result": {
-    "code": "RECOVERY_COLLISION",
-    "message": "Duplicate recovery receipt for c.a",
-  },
-}
-`;
-
 exports[`plan() fail-closed characterization > duplicate rendered identity 1`] = `
 {
   "calls": [],
@@ -356,42 +343,6 @@ exports[`plan() fail-closed characterization > path through scalar field 1`] = `
 }
 `;
 
-exports[`plan() fail-closed characterization > receipt collision and missing dependency 1`] = `
-{
-  "calls": [],
-  "result": {
-    "code": "MISSING_DEPENDENCY",
-    "message": "c.a needs missing managed resource c.missing; load the complete resource set",
-  },
-}
-`;
-
-exports[`plan() fail-closed characterization > receipt conflicting with XML ID 1`] = `
-{
-  "calls": [
-    "["call","x","fields_get",[],{"attributes":["type","relation","relation_field","required","readonly","company_dependent","translate","store","domain","context","selection"],"context":{"active_test":false}}]",
-    "["search_read","ir.model.data",[["module","=","c"],["name","in",["a"]]],{"fields":["id","model","module","name","res_id"],"order":"id","context":{"active_test":false}}]",
-  ],
-  "result": {
-    "code": "RECOVERY_COLLISION",
-    "message": "XML ID c.a conflicts with recovered record 101",
-  },
-}
-`;
-
-exports[`plan() fail-closed characterization > receipt for another connection 1`] = `
-{
-  "calls": [
-    "["call","x","fields_get",[],{"attributes":["type","relation","relation_field","required","readonly","company_dependent","translate","store","domain","context","selection"],"context":{"active_test":false}}]",
-    "["search_read","ir.model.data",[["module","=","c"],["name","in",["a"]]],{"fields":["id","model","module","name","res_id"],"order":"id","context":{"active_test":false}}]",
-  ],
-  "result": {
-    "code": "RECOVERY_TARGET",
-    "message": "Recovery receipt belongs to a different connection",
-  },
-}
-`;
-
 exports[`plan() fail-closed characterization > ref to wrong relation model 1`] = `
 {
   "calls": [
@@ -508,7 +459,7 @@ exports[`plan() output characterization > creates a parent with declared childre
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "bb76711c8078234d5a744e130d329afc41ac3bc2bd0f55334854a666a11d0925",
+    "digest": "a1c907acec1417675b3ba833814237f5b3997fb6bf86ded841d4c172cee1b945",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -954,7 +905,7 @@ exports[`plan() output characterization > creates a parent with declared childre
       "database": "fixture",
       "url": "http://fake.test",
     },
-    "version": 2,
+    "version": 3,
   },
 }
 `;
@@ -989,7 +940,7 @@ exports[`plan() output characterization > plans company values, exact membership
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "1689e4d6d442d0f5a4967e7f05efe892cd602f30a644ad42631dfd0a2ad3a925",
+    "digest": "37cd108cf0b697a7af0257469d8cd0786e04d5c411b5003c64bcf629c9418ef2",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -2019,7 +1970,7 @@ exports[`plan() output characterization > plans company values, exact membership
       "database": "fixture",
       "url": "http://fake.test",
     },
-    "version": 2,
+    "version": 3,
   },
 }
 `;
@@ -2056,7 +2007,7 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
       "Read access does not establish write permission. RPC writes retain client safety guards.",
       "Target identity and observed state are revalidated before apply; this is not a transaction or concurrent-writer lock.",
     ],
-    "digest": "07e0c52c122d335fd387aff2b2c2b4a626c14261b129170182823e4a5032c15c",
+    "digest": "748e30105c4e71769f6abd3049ad182742faf01cf653a38e5bac17ec3da03bf3",
     "input": {
       "diagnostics": [],
       "files": [],
@@ -2980,7 +2931,7 @@ exports[`plan() output characterization > updates, adopts, links, unlinks, remov
       "database": "fixture",
       "url": "http://fake.test",
     },
-    "version": 2,
+    "version": 3,
   },
 }
 `;

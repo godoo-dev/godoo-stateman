@@ -4,12 +4,19 @@ import type { LookupDomain } from './dsl/types.js';
 import { StateError } from './state-types.js';
 import type { ConnectionIdentity, PlanTarget, Row } from './state-types.js';
 
+export const lexical = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+export function checkPlanOptions(options: unknown, code = 'INVALID_OPTIONS'): void {
+  if (!record(options) || Object.hasOwn(options, 'recovery') || Object.hasOwn(options, 'journal'))
+    fail(code, 'Expected plan options without recovery or journal fields');
+}
+
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value && typeof value === 'object')
     return `{${Object.entries(value)
       .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .sort(([a], [b]) => lexical(a, b))
       .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
       .join(',')}}`;
   if (value === undefined) return 'null';
@@ -51,7 +58,7 @@ export function domain(value: LookupDomain): unknown[] {
   return Array.isArray(value)
     ? copy(value)
     : Object.entries(value)
-        .sort(([a], [b]) => a.localeCompare(b))
+        .sort(([a], [b]) => lexical(a, b))
         .map(([k, v]) => [k, '=', v]);
 }
 export function walkRefs(value: unknown, visit: (id: string) => void): void {

@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest';
 import { apply, lookup, plan, ref, resource, translated } from '../src/index.js';
-import type { RecoveryReceipt } from '../src/index.js';
 import { FakeClient } from './fake-client.js';
 
 function fixture() {
@@ -13,17 +12,11 @@ function fixture() {
       ['ir.actions.server', 'Server'],
     ],
   });
-  const receipts = new Map<string, RecoveryReceipt>();
-  const journal = {
-    async save(receipt: RecoveryReceipt) {
-      receipts.set(receipt.externalId, structuredClone(receipt));
-    },
-  };
   const definitions = [
     resource('ir.ui.menu', 'example.menu', { name: 'Dashboard', action: ref('example.dashboard') }),
     resource('ir.actions.client', 'example.dashboard', { name: 'Dashboard', tag: 'example.dashboard' }),
   ];
-  return { client, journal, receipts, definitions, connection: client.connection() };
+  return { client, definitions, connection: client.connection() };
 }
 
 it.each([false, true])('qualifies %s existing targets while ordinary refs remain numeric', async existing => {
@@ -45,7 +38,7 @@ it.each([false, true])('qualifies %s existing targets while ordinary refs remain
   );
   const reviewed = await plan(f.definitions, f.connection, { select: ['example.menu', 'example.numeric'] });
   expect(reviewed.order.indexOf('example.dashboard')).toBeLessThan(reviewed.order.indexOf('example.menu'));
-  expect((await apply(JSON.parse(JSON.stringify(reviewed)), f.connection, { journal: f.journal })).ok).toBe(true);
+  expect((await apply(JSON.parse(JSON.stringify(reviewed)), f.connection)).ok).toBe(true);
   const id = f.client.data['ir.actions.client'][0].id;
   expect(f.client.data['ir.ui.menu'][0].action).toBe(`ir.actions.client,${id}`);
   expect(f.client.data.x[0]).toMatchObject({ parent_id: id, items: [id], polymorphic_id: id, payload: { nested: [id] } });
@@ -126,10 +119,10 @@ it('includes fresh allowed-model metadata and target observations in stale-plan 
   const definitions = [resource('ir.ui.menu', 'example.menu', { action: `ir.actions.client,${id}` })];
   const reviewed = await plan(definitions, f.connection);
   Object.assign(f.client.schema['ir.ui.menu'].action, { selection: [['ir.actions.client', 'Changed label']] });
-  await expect(apply(reviewed, f.connection, { journal: f.journal })).rejects.toMatchObject({ code: 'STALE_PLAN' });
+  await expect(apply(reviewed, f.connection)).rejects.toMatchObject({ code: 'STALE_PLAN' });
   const refreshed = await plan(definitions, f.connection);
   f.client.data['ir.actions.client'] = [];
-  await expect(apply(refreshed, f.connection, { journal: f.journal })).rejects.toMatchObject({ code: 'RECORD_UNAVAILABLE' });
+  await expect(apply(refreshed, f.connection)).rejects.toMatchObject({ code: 'RECORD_UNAVAILABLE' });
   expect(f.client.mutations).toEqual([]);
 });
 
@@ -144,7 +137,7 @@ it('uses the target model when IDs coincide', async () => {
     resource('ir.ui.menu', 'example.client_menu', { action: ref('example.client') }),
     resource('ir.ui.menu', 'example.server_menu', { action: ref('example.server') }),
   ];
-  expect((await apply(await plan(definitions, f.connection), f.connection, { journal: f.journal })).ok).toBe(true);
+  expect((await apply(await plan(definitions, f.connection), f.connection)).ok).toBe(true);
   expect(f.client.data['ir.ui.menu'].map(row => row.action).sort()).toEqual([`ir.actions.client,${server}`, `ir.actions.server,${server}`]);
 });
 

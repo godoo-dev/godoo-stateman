@@ -12,7 +12,6 @@ export { plan, drift } from './plan.js';
 export { apply } from './apply.js';
 export { equivalentHtml } from './html-equivalence.js';
 export * from './state-types.js';
-export { openRecoveryJournal, readRecoveryJournal } from './journal.js';
 export { evaluatePolicy, loadPolicy } from './policy.js';
 export type { PolicyInput, PolicyDecision, PolicyFn } from './policy.js';
 export { createSchemaContext, createConnection } from './runtime.js';

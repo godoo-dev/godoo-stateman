@@ -42,26 +42,6 @@ it('waits for a prerequisite relation-only change and skips the dependent on fai
   expect(client.data.x.find(row => row.id === independent)?.name).toBe('After');
 });
 
-it.each(['pending', 'record-created', 'complete'])('hard-halts on %s journal failure even when independent work may continue', async state => {
-  const client = new FakeClient();
-  const existing = client.seed('x', { name: 'Before' }, 'review.z_existing');
-  const error = new Error('durable storage unavailable');
-  const reviewed = await plan([resource('x', 'review.a_new', { name: 'New' }), resource('x', 'review.z_existing', { name: 'After' })], client.connection());
-  const result = await apply(reviewed, client.connection(), {
-    stopOnError: false,
-    journal: {
-      save: async receipt => {
-        if (receipt.state === state) throw error;
-      },
-    },
-  });
-  expect(result.ok).toBe(false);
-  expect(result.results[0].error).toBe(error);
-  expect(result.results[1].status).toBe('skipped');
-  expect(client.data.x.find(row => row.id === existing)?.name).toBe('Before');
-  if (state !== 'pending') expect(result.recovery[0].id).toBeGreaterThan(0);
-});
-
 it('binds identical lookup observations independently of parallel response timing', async () => {
   const client = new FakeClient();
   client.seed('x', { name: 'A' });

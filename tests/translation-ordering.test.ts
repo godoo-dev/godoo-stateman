@@ -62,16 +62,8 @@ it.each([false, true])('preserves exact defaults and three translations (existin
   const translations = reviewed.operations.filter(op => op.key.includes(':translation:'));
   expect(translations).toHaveLength(6);
   expect(restore.dependsOn).toEqual(expect.arrayContaining(translations.map(op => op.key)));
-  const saved: unknown[] = [];
-  const result = await apply(reviewed, connection, {
-    journal: {
-      save: async receipt => {
-        saved.push(receipt);
-      },
-    },
-  });
+  const result = await apply(reviewed, connection);
   expect(result.ok).toBe(true);
-  expect(saved.length).toBe(existing ? 0 : 3);
   const id = result.drift!.bindings['test.template'];
   for (const lang of [false, 'en_US', 'ca_ES', 'en_GB', 'es_ES']) {
     const [row] = await client.searchRead('x', [['id', '=', id]], { fields: ['description', 'body'], context: { lang } });
@@ -116,17 +108,17 @@ it.each([false, true])('default restoration failure blocks full dependents and a
   expect((await apply(retry, client.connection())).ok).toBe(true);
 });
 
-it('retains durable creation receipts when the final default update fails', async () => {
+it('reuses the registered record when the final default update fails', async () => {
   const client = new InactiveFallbackClient();
   client.rejectDefault = true;
   const input = definitions(),
     connection = client.connection();
-  const result = await apply(await plan(input, connection, options), connection, { journal: { save: async () => {} } });
+  const result = await apply(await plan(input, connection, options), connection);
   expect(result.ok).toBe(false);
-  expect(result.recovery[0]).toMatchObject({ state: 'complete', externalId: 'test.template' });
-  const id = result.recovery[0].id;
+  const id = result.drift!.bindings['test.template'];
+  expect(id).toBeGreaterThan(0);
   client.rejectDefault = false;
-  const retry = await plan(input, connection, { ...options, recovery: result.recovery });
+  const retry = await plan(input, connection, options);
   expect(retry.operations.map(op => op.type)).toEqual(['update']);
   expect((await apply(retry, connection)).ok).toBe(true);
   expect(client.data.x.map(row => row.id)).toEqual([id]);

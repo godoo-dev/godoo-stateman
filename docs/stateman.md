@@ -40,15 +40,15 @@ content are rendered without executing Odoo actions.
 
 Local source provides deterministic resource plans, explicit adoption and dependency
 closure, addon/model/field preflight, stale-plan rejection, scoped cleanup, final
-cron activation and durable create recovery. Required acceptance covers installed
+cron activation and explicit reporting of partial creates. Required acceptance covers installed
 packages on disposable Odoo 18: create → no-op → update → fresh drift, nested
-relations, protected aliases, rejected writes and non-duplicating recovery.
+relations, protected aliases, rejected writes and adoption after failed XML-ID registration.
 The repository and its public release/PR records retain source-bound results; target
 coverage alone does not establish a passing run or publication.
 
 Managed references in Odoo Reference fields, including menu actions, use ordinary
 `ref()` authoring and preserve the target model as well as its ID. One reviewed
-plan can create an action and its menu with the existing recovery journal; fresh
+plan can create an action and its menu. Fresh
 allowed-model metadata and literal-target visibility are checked before writes.
 See [Reference fields](index.md#reference-fields) for the supported input contract.
 
@@ -63,8 +63,11 @@ Python dependencies,
 removal scopes, business tests, staging and CI/CD.
 
 Remote reads are limited by record rules. Apply is not a transaction or a lock
-against concurrent writers. Retain recovery receipts across retries; uncertain
-creates without a returned ID block blind retries. Synthetic acceptance does not
+against concurrent writers. The reviewed plan is the only file passed from
+planning to apply. Record identity comes from the source and live Odoo XML IDs.
+A create can commit before XML-ID registration. Follow the
+[interrupted create procedure](index.md#interrupted-creates) before retrying.
+Synthetic acceptance does not
 certify third-party custom behavior or other Odoo majors.
 
 ## First consumer contract
@@ -95,8 +98,9 @@ certify third-party custom behavior or other Odoo majors.
   Shared stages and manually maintained configuration stay protected. Removal policies
   enumerate actual owned IDs; the old `removeUnmanaged` flag grants no blanket
   deletion authority. Specify explicit ownership when XML ID identity alone is
-  insufficient. Do not promise whole-run RPC rollback; identity-write failure after
-  record creation needs a recoverable result that prevents blind duplicate creates.
+  insufficient. When registration fails after creation, report the returned ID
+  and skip dependent work. The caller must verify the record and explicitly
+  request adoption to avoid creating a duplicate.
 - **Content:** preserve Markdown/frontmatter rendering, category/tag relations,
   separate language records, and assembled Python payloads with their shared
   prelude. Python assembly can remain an ordinary consumer helper. Configuring an
@@ -121,7 +125,7 @@ Live snapshot/export remains a separately selected workflow.
 | --- | --- |
 | Package dependencies | Stateman uses `@godoo-dev/client` and introspection at runtime; testcontainers is test-only for Stateman. Keep the client independent of Stateman. |
 | Generic Odoo operations | godoo-ts owns transport/CRUD, safety errors and module metadata/lifecycle primitives; see [godoo-ts](https://github.com/godoo-dev/godoo-ts). Existing raw APIs can support early development. |
-| Resource graph and policy | Stateman owns desired-state composition, adoption/ownership, resource ordering, plan/apply/drift and recovery. |
+| Resource graph and policy | Stateman owns desired-state composition, adoption/ownership, resource ordering, plan/apply/drift and partial failure reporting. |
 | Addon prerequisites | Odoo owns addon dependency installation. The client exposes facts/results; Stateman presents the prerequisite or module plan and refreshes schema after approved changes. |
 | Consumer operation | The application owns its resource migration, business tests, connections, CI/CD and controlled production validation. Customer infrastructure is outside godoo. |
 
@@ -186,7 +190,7 @@ identity. Exact sets require a validated complete authorized-company
 visibility scope and enumerated relation-only removals. Company values select each
 existing authorized company independently; omitted companies stay unmanaged.
 Both contracts retain reviewed plans, stale observations, dependency ordering and
-durable create recovery. Isolated installed API/CLI checks and synthetic disposable
+explicit XML-ID registration. Isolated installed API/CLI checks and synthetic disposable
 Odoo 18 product-tax/accounting checks passed, including zero-write repeat and
 owned cleanup. The combined candidate also retains the accepted public
 `equivalentHtml` helper, bounded HTML storage convergence and authored-default

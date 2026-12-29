@@ -10,7 +10,7 @@ export interface StateClient {
   write(model: string, ids: number | number[], values: Row, context?: Row): Promise<boolean>;
   unlink(model: string, ids: number | number[]): Promise<boolean>;
 }
-/** The server and database that a plan and its recovery receipts belong to. */
+/** The server and database that a plan targets. */
 export interface PlanTarget {
   url: string;
   database: string;
@@ -71,7 +71,6 @@ export interface PlanOptions extends LoadOptions {
   owned?: OwnedRecord[];
   removals?: Removal[];
   unlink?: RelationUnlink[];
-  recovery?: RecoveryReceipt[];
 }
 export interface StoredPlanOptions extends Omit<PlanOptions, 'contentRoot' | 'readFile'> {}
 export interface Observation {
@@ -96,7 +95,7 @@ export interface Mutation {
 }
 export interface Plan {
   kind: 'stateman-plan';
-  version: 2;
+  version: 3;
   target: PlanTarget;
   /** Complete rendered input, not a re-evaluated TS path. */
   input: Inspection;
@@ -110,28 +109,14 @@ export interface Plan {
   diagnostics: string[];
   digest: string;
 }
-export interface RecoveryReceipt {
-  version: 1;
-  target: PlanTarget;
-  externalId: string;
-  model: string;
-  /** Digest of the reviewed create intent; useful to investigate uncertain RPCs. */
-  intent: string;
-  state: 'pending' | 'refused' | 'record-created' | 'complete';
-  id?: number;
-}
-export interface RecoveryJournal {
-  /** Resolve only after durable persistence. Upsert by target + externalId. */
-  save(receipt: RecoveryReceipt): Promise<void>;
-}
 export interface ApplyOptions {
-  journal?: RecoveryJournal;
   /** Default true; false permits independent operations, never failed dependents/activation. */
   stopOnError?: boolean;
 }
 export interface OperationResult {
   operation: Mutation;
   status: 'committed' | 'failed' | 'skipped';
+  /** Includes the created ID if XML-ID registration failed after the save returned. */
   id?: number;
   /** Includes the original structured safety/RPC error when called programmatically. */
   error?: unknown;
@@ -145,7 +130,6 @@ export interface ApplyResult {
   failed: number;
   skipped: number;
   results: OperationResult[];
-  recovery: RecoveryReceipt[];
   drift?: Plan;
   verificationError?: unknown;
 }

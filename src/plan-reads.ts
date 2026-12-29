@@ -43,7 +43,7 @@ export async function readRecords(requests: RecordRead[], search: Search): Promi
   return result;
 }
 
-/** A missing key is a legitimate adoption/recovery case; ambiguity never is. */
+/** A missing key is a legitimate creation or adoption case; ambiguity never is. */
 export async function readIdentities(ids: string[], search: Search): Promise<Map<string, Row | undefined>> {
   const result = new Map<string, Row | undefined>(ids.map(id => [id, undefined]));
   const modules = new Map<string, string[]>();

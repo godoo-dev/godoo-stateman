@@ -4,7 +4,7 @@ import { isLookupRef } from './dsl/types.js';
 import { isCompanyValues, isExact } from './dsl/scoped-values.js';
 import { refuseUnprovableLinks, validateExactScope } from './relation-scope.js';
 import { companyValuesIssue, fieldValueIssue } from './field-validation.js';
-import { assertId, copy, digest, domain, equal, fail, identity, planTarget, record, sortGraph, walkRefs, xmlid } from './state-utils.js';
+import { assertId, checkPlanOptions, copy, digest, domain, fail, identity, lexical, record, sortGraph, walkRefs, xmlid } from './state-utils.js';
 import { StateError } from './state-types.js';
 import { readIdentities, readMembership, readRecords } from './plan-reads.js';
 import { protectMis } from './mis-guards.js';
@@ -21,9 +21,10 @@ const systemFields = new Set(['id', 'create_uid', 'write_uid', 'create_date', 'w
 
 /** Read-only planning. Every observation relevant to mutations is included in the digest. */
 export async function plan(input: StateInput, connection: StateConnection, options: PlanOptions = {}): Promise<Plan> {
+  checkPlanOptions(options);
   const complete = await renderedInput(input, options);
   // File paths/diagnostics are provenance, not assumptions about the selected environment.
-  complete.resources.sort((a, b) => a.externalId.localeCompare(b.externalId));
+  complete.resources.sort((a, b) => lexical(a.externalId, b.externalId));
   const { contentRoot: _root, readFile: _reader, ...serializable } = options;
   const stored: StoredPlanOptions = copy(serializable);
   // atlas: base/search-active-domain-override
@@ -197,7 +198,7 @@ function withInverses(ctx: PlanContext, resources: InspectedResource[]): Map<str
 async function observe(ctx: PlanContext, resources: InspectedResource[], desired: Map<string, Row>): Promise<PlanState> {
   const { creationGraph, readinessGraph } = dependencyGraphs(ctx, resources, desired);
   const order = sortGraph(creationGraph);
-  const binder = new Binder(ctx, receiptsFor(ctx));
+  const binder = new Binder(ctx);
   for (const resource of resources) await binder.bind(resource);
   const { actual, needsAdoption } = binder;
   await protectComputedFields(resources, ctx.bindings, ctx.search, ctx.fields, ctx.resolveValue);
@@ -258,17 +259,6 @@ function dependencyGraphs(ctx: PlanContext, resources: InspectedResource[], desi
   return { creationGraph, readinessGraph };
 }
 
-type Receipt = NonNullable<PlanOptions['recovery']>[number];
-function receiptsFor(ctx: PlanContext): Map<string, Receipt> {
-  const receipts = new Map<string, Receipt>();
-  for (const receipt of ctx.stored.recovery ?? []) {
-    if (receipt.version !== 1 || !equal(planTarget(receipt.target), ctx.target)) fail('RECOVERY_TARGET', 'Recovery receipt belongs to a different connection');
-    if (receipts.has(receipt.externalId)) fail('RECOVERY_COLLISION', `Duplicate recovery receipt for ${receipt.externalId}`);
-    receipts.set(receipt.externalId, receipt);
-  }
-  return receipts;
-}
-
 // Identity resolution follows parent scope even when relation scheduling points
 // in the other direction. This never falls back to an unscoped child lookup.
 class Binder {
@@ -276,10 +266,7 @@ class Binder {
   readonly needsAdoption = new Set<string>();
   private readonly claims = new Map<string, string>();
   private readonly resolving = new Set<string>();
-  constructor(
-    private readonly ctx: PlanContext,
-    private readonly receipts: Map<string, Receipt>,
-  ) {}
+  constructor(private readonly ctx: PlanContext) {}
 
   async bind(resource: InspectedResource): Promise<void> {
     const id = resource.externalId;
@@ -292,7 +279,6 @@ class Binder {
       parentId = this.ctx.bindings[resource.parentScope.parentExternalId];
     }
     let resolved = await this.boundRecord(resource);
-    resolved = this.recovered(resource, resolved);
     if (!resolved && resource.ref) resolved = await this.adopted(resource, parentId);
     if (resolved) this.claim(resource, resolved);
     this.actual.set(id, {});
@@ -304,26 +290,6 @@ class Binder {
     if (binding.model !== resource.model) fail('IDENTITY_COLLISION', `${resource.externalId} points to ${String(binding.model)}, expected ${resource.model}`);
     assertId(binding.res_id, `XML ID ${resource.externalId}`);
     return binding.res_id;
-  }
-  private recovered(resource: InspectedResource, resolved: number | undefined): number | undefined {
-    const id = resource.externalId,
-      receipt = this.receipts.get(id);
-    if (!receipt) return resolved;
-    if (receipt.model !== resource.model) fail('RECOVERY_COLLISION', `Recovery model mismatch for ${id}`);
-    if (receipt.state === 'refused') {
-      if (receipt.id !== undefined) fail('RECOVERY_COLLISION', `Refused recovery receipt for ${id} cannot carry a record ID`);
-      return resolved;
-    }
-    if (!receipt.id)
-      fail(
-        'RECOVERY_REQUIRED',
-        `Uncertain create for ${id}; investigate pending receipt before retrying. Supply the verified record ID or establish that no record was created.`,
-      );
-    assertId(receipt.id, `Recovery ${id}`);
-    if (resolved && resolved !== receipt.id) fail('RECOVERY_COLLISION', `XML ID ${id} conflicts with recovered record ${receipt.id}`);
-    if (resolved) return resolved;
-    this.needsAdoption.add(id);
-    return receipt.id;
   }
   private async adopted(resource: InspectedResource, parentId: number | undefined): Promise<number | undefined> {
     const id = resource.externalId;
@@ -520,7 +486,7 @@ function sealed(ctx: PlanContext, resources: InspectedResource[], order: string[
   });
   const result: Omit<Plan, 'digest'> = {
     kind: 'stateman-plan',
-    version: 2,
+    version: 3,
     target: ctx.target,
     input: ctx.complete,
     options: ctx.stored,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { apply, computedField, drift, lookup, openRecoveryJournal, plan, resource } from '@godoo-dev/stateman';
+import { apply, computedField, drift, lookup, plan, resource } from '@godoo-dev/stateman';
 import * as mis from '@godoo-dev/stateman/mis';
 
 /** Entire database is owned by the disposable verifier; no application inputs. */
@@ -271,280 +271,275 @@ export async function misOdoo({ client, connection, root, url, database, version
       }),
     ];
   };
-  const journal = await openRecoveryJournal(join(root, 'mis-recovery.json'));
-  try {
-    const first = await plan(make(), connection, { ...scope, recovery: journal.receipts });
-    assert.ok(first.operations.some(o => o.model === 'ir.model.fields' && o.type === 'create'));
-    assert.ok(first.diagnostics.some(d => d.includes('not inherited')));
-    const applied = await apply(first, connection, { journal });
-    assert.equal(applied.ok, true, JSON.stringify(applied));
-    const fresh = await plan(make(), connection, { ...scope, recovery: journal.receipts });
-    assert.equal(fresh.operations.length, 0);
-    const ids = fresh.bindings;
-    const runtime = await client.searchRead('account.move.line', [['id', '=', lines[0]]], { fields: ['x_stateman_allocation'], context });
-    assert.deepEqual(runtime[0].x_stateman_allocation, { gross: 100, cost: 10 });
-    const matrix = async id => client.call('mis.report.instance', 'compute', [[id]], { context });
-    const single = await matrix(ids['stateman_mis.single']),
-      group = await matrix(ids['stateman_mis.group']);
-    const cells = (m, label) => {
-      const row = m.body.find(r => r.label === label);
-      assert.ok(row, `${label}: ${JSON.stringify(m)}`);
-      return row.cells.map(c => c.val ?? null);
-    };
-    assert.deepEqual(cells(single, 'Gross'), [100, 300, 400, 200, 400]);
-    assert.deepEqual(cells(single, 'Cost'), [10, 90, 100, 80, 100]);
-    const ratio = cells(single, 'Ratio');
-    assert.equal(ratio[0], 0.1);
-    assert.equal(ratio[1], 0.3);
-    assert.equal(ratio[2], 0.25);
-    assert.equal(ratio[4], null);
-    assert.deepEqual(cells(single, 'Unfiltered query'), [1000, 300, 1300, -700, 1300]);
-    assert.deepEqual(cells(single, 'Ledger'), [100, 300, 400, 200, 400]);
-    assert.ok(!single.body.some(r => r.label === 'Hidden helper'));
-    assert.deepEqual(cells(group, 'Gross').slice(0, 3), [500, 300, 800]);
-    assert.deepEqual(cells(group, 'Cost').slice(0, 3), [210, 90, 300]);
-    assert.equal(cells(group, 'Ratio')[2], 300 / 800);
-    const dates = await client.searchRead('mis.report.instance.period', [['id', '=', ids['stateman_mis.single.period.ytd']]], {
-      fields: ['date_from', 'date_to'],
-      context,
-    });
-    assert.equal(dates[0].date_from, '2026-01-01');
-    assert.equal(dates[0].date_to, '2026-02-28');
-    const newSource = compute.replace("'cost': record.quantity", "'cost': record.quantity + 1");
-    const sourceUpdate = await plan([field(newSource)], connection, { ...scope, recovery: journal.receipts });
-    assert.equal(sourceUpdate.operations.length, 1);
-    assert.equal(sourceUpdate.operations[0].before.compute, compute);
-    assert.equal((await apply(sourceUpdate, connection, { journal })).ok, true);
-    const changedRuntime = await client.searchRead('account.move.line', [['id', '=', lines[0]]], { fields: ['x_stateman_allocation'], context });
-    assert.equal(changedRuntime[0].x_stateman_allocation.cost, 11);
-    assert.equal((await apply(await plan([field()], connection, scope), connection, { journal })).ok, true);
-    await assert.rejects(
-      plan(
-        [
-          computedField('account.move.line', 'stateman_mis.collision', {
-            name: 'x_stateman_allocation',
-            label: 'Conflict',
-            type: 'json',
-            store: false,
-            readonly: true,
-            compute,
-            depends: ['debit'],
-          }),
-        ],
-        connection,
-        scope,
-      ),
-      { code: 'FIELD_NAME_TAKEN' },
-    );
-    await assert.rejects(
-      plan([], connection, {
-        ...scope,
-        removals: [{ externalId: 'stateman_mis.allocation', model: 'ir.model.fields', id: ids['stateman_mis.allocation'], action: 'delete' }],
-      }),
-      { code: 'FIELD_REMOVAL_UNSUPPORTED' },
-    );
-    const selected = await plan(make(), connection, { ...scope, select: ['stateman_mis.report.query.lines'], recovery: journal.receipts });
-    assert.ok(selected.resources.some(r => r.externalId === 'stateman_mis.allocation'));
-    assert.equal(selected.operations.length, 0);
-    const updated = await plan(make('Gross updated'), connection, { ...scope, recovery: journal.receipts });
-    assert.equal(updated.operations.length, 1);
-    assert.equal(updated.operations[0].values.description, 'Gross updated');
-    assert.equal((await apply(updated, connection, { journal })).ok, true);
-    await client.write('ir.model.fields', [ids['stateman_mis.allocation']], { compute: '# source drift\n' }, context);
-    assert.equal((await drift(make('Gross updated'), connection, scope)).converged, false);
-    const sourcePlan = await plan([field()], connection, { ...scope, recovery: journal.receipts });
-    assert.equal(sourcePlan.operations[0].before.compute, '# source drift\n');
-    assert.equal((await apply(sourcePlan, connection, { journal })).ok, true);
-    // Explicit adoption of compatible fields and parent-scoped native MIS records.
-    const adoptedField = computedField('account.move.line', 'stateman_mis.field_alias', {
-      ...field().values,
-      _ref: lookup('ir.model.fields', { model: 'account.move.line', name: 'x_stateman_allocation' }),
-      name: 'x_stateman_allocation',
-      label: 'Synthetic allocation',
-      type: 'json',
-      store: false,
-      readonly: true,
-      compute,
-      depends: ['debit', 'quantity'],
-    });
-    assert.equal((await apply(await plan([adoptedField], connection, scope), connection, { journal })).ok, true);
-    assert.equal((await plan([adoptedField], connection, scope)).bindings['stateman_mis.field_alias'], ids['stateman_mis.allocation']);
-    const unmanaged = await client.create(
-      'mis.report.kpi',
-      { report_id: ids['stateman_mis.report'], name: 'unmanaged', description: 'Unmanaged preserved', type: 'num', expression_ids: [[0, 0, { name: '1' }]] },
-      context,
-    );
-    assert.equal((await plan(make('Gross updated'), connection, scope)).operations.length, 0);
-    assert.equal((await client.searchRead('mis.report.kpi', [['id', '=', unmanaged]], { fields: [], context })).length, 1);
-    const sub = mis.template('stateman_mis.dimension', {
-      name: 'Synthetic dimension',
-      subKpis: [mis.subKpi('debit', { name: 'debit', label: 'Debit', sequence: 10 }), mis.subKpi('credit', { name: 'credit', label: 'Credit', sequence: 20 })],
-      kpis: [
-        mis.kpi('movement', {
-          name: 'movement',
-          label: 'Movement',
-          sequence: 10,
-          expressions: { debit: '1', credit: '2' },
-          type: 'num',
-          accumulation: 'sum',
-          compare: 'diff',
-          temporal: 'additive',
+  const first = await plan(make(), connection, scope);
+  assert.ok(first.operations.some(o => o.model === 'ir.model.fields' && o.type === 'create'));
+  assert.ok(first.diagnostics.some(d => d.includes('not inherited')));
+  const applied = await apply(first, connection);
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  const fresh = await plan(make(), connection, scope);
+  assert.equal(fresh.operations.length, 0);
+  const ids = fresh.bindings;
+  const runtime = await client.searchRead('account.move.line', [['id', '=', lines[0]]], { fields: ['x_stateman_allocation'], context });
+  assert.deepEqual(runtime[0].x_stateman_allocation, { gross: 100, cost: 10 });
+  const matrix = async id => client.call('mis.report.instance', 'compute', [[id]], { context });
+  const single = await matrix(ids['stateman_mis.single']),
+    group = await matrix(ids['stateman_mis.group']);
+  const cells = (m, label) => {
+    const row = m.body.find(r => r.label === label);
+    assert.ok(row, `${label}: ${JSON.stringify(m)}`);
+    return row.cells.map(c => c.val ?? null);
+  };
+  assert.deepEqual(cells(single, 'Gross'), [100, 300, 400, 200, 400]);
+  assert.deepEqual(cells(single, 'Cost'), [10, 90, 100, 80, 100]);
+  const ratio = cells(single, 'Ratio');
+  assert.equal(ratio[0], 0.1);
+  assert.equal(ratio[1], 0.3);
+  assert.equal(ratio[2], 0.25);
+  assert.equal(ratio[4], null);
+  assert.deepEqual(cells(single, 'Unfiltered query'), [1000, 300, 1300, -700, 1300]);
+  assert.deepEqual(cells(single, 'Ledger'), [100, 300, 400, 200, 400]);
+  assert.ok(!single.body.some(r => r.label === 'Hidden helper'));
+  assert.deepEqual(cells(group, 'Gross').slice(0, 3), [500, 300, 800]);
+  assert.deepEqual(cells(group, 'Cost').slice(0, 3), [210, 90, 300]);
+  assert.equal(cells(group, 'Ratio')[2], 300 / 800);
+  const dates = await client.searchRead('mis.report.instance.period', [['id', '=', ids['stateman_mis.single.period.ytd']]], {
+    fields: ['date_from', 'date_to'],
+    context,
+  });
+  assert.equal(dates[0].date_from, '2026-01-01');
+  assert.equal(dates[0].date_to, '2026-02-28');
+  const newSource = compute.replace("'cost': record.quantity", "'cost': record.quantity + 1");
+  const sourceUpdate = await plan([field(newSource)], connection, scope);
+  assert.equal(sourceUpdate.operations.length, 1);
+  assert.equal(sourceUpdate.operations[0].before.compute, compute);
+  assert.equal((await apply(sourceUpdate, connection)).ok, true);
+  const changedRuntime = await client.searchRead('account.move.line', [['id', '=', lines[0]]], { fields: ['x_stateman_allocation'], context });
+  assert.equal(changedRuntime[0].x_stateman_allocation.cost, 11);
+  assert.equal((await apply(await plan([field()], connection, scope), connection)).ok, true);
+  await assert.rejects(
+    plan(
+      [
+        computedField('account.move.line', 'stateman_mis.collision', {
+          name: 'x_stateman_allocation',
+          label: 'Conflict',
+          type: 'json',
+          store: false,
+          readonly: true,
+          compute,
+          depends: ['debit'],
         }),
       ],
-    });
-    assert.equal((await apply(await plan([sub], connection, scope), connection, { journal })).ok, true);
-    assert.equal((await plan([sub], connection, scope)).operations.length, 0);
-    const nativeReport = await client.create('mis.report', { name: 'Adopt native MIS' }, context);
-    const nativeKpi = await client.create(
-      'mis.report.kpi',
-      {
-        report_id: nativeReport,
-        name: 'existing',
-        description: 'Existing',
-        multi: false,
-        type: 'num',
+      connection,
+      scope,
+    ),
+    { code: 'FIELD_NAME_TAKEN' },
+  );
+  await assert.rejects(
+    plan([], connection, {
+      ...scope,
+      removals: [{ externalId: 'stateman_mis.allocation', model: 'ir.model.fields', id: ids['stateman_mis.allocation'], action: 'delete' }],
+    }),
+    { code: 'FIELD_REMOVAL_UNSUPPORTED' },
+  );
+  const selected = await plan(make(), connection, { ...scope, select: ['stateman_mis.report.query.lines'] });
+  assert.ok(selected.resources.some(r => r.externalId === 'stateman_mis.allocation'));
+  assert.equal(selected.operations.length, 0);
+  const updated = await plan(make('Gross updated'), connection, scope);
+  assert.equal(updated.operations.length, 1);
+  assert.equal(updated.operations[0].values.description, 'Gross updated');
+  assert.equal((await apply(updated, connection)).ok, true);
+  await client.write('ir.model.fields', [ids['stateman_mis.allocation']], { compute: '# source drift\n' }, context);
+  assert.equal((await drift(make('Gross updated'), connection, scope)).converged, false);
+  const sourcePlan = await plan([field()], connection, scope);
+  assert.equal(sourcePlan.operations[0].before.compute, '# source drift\n');
+  assert.equal((await apply(sourcePlan, connection)).ok, true);
+  // Explicit adoption of compatible fields and parent-scoped native MIS records.
+  const adoptedField = computedField('account.move.line', 'stateman_mis.field_alias', {
+    ...field().values,
+    _ref: lookup('ir.model.fields', { model: 'account.move.line', name: 'x_stateman_allocation' }),
+    name: 'x_stateman_allocation',
+    label: 'Synthetic allocation',
+    type: 'json',
+    store: false,
+    readonly: true,
+    compute,
+    depends: ['debit', 'quantity'],
+  });
+  assert.equal((await apply(await plan([adoptedField], connection, scope), connection)).ok, true);
+  assert.equal((await plan([adoptedField], connection, scope)).bindings['stateman_mis.field_alias'], ids['stateman_mis.allocation']);
+  const unmanaged = await client.create(
+    'mis.report.kpi',
+    { report_id: ids['stateman_mis.report'], name: 'unmanaged', description: 'Unmanaged preserved', type: 'num', expression_ids: [[0, 0, { name: '1' }]] },
+    context,
+  );
+  assert.equal((await plan(make('Gross updated'), connection, scope)).operations.length, 0);
+  assert.equal((await client.searchRead('mis.report.kpi', [['id', '=', unmanaged]], { fields: [], context })).length, 1);
+  const sub = mis.template('stateman_mis.dimension', {
+    name: 'Synthetic dimension',
+    subKpis: [mis.subKpi('debit', { name: 'debit', label: 'Debit', sequence: 10 }), mis.subKpi('credit', { name: 'credit', label: 'Credit', sequence: 20 })],
+    kpis: [
+      mis.kpi('movement', {
+        name: 'movement',
+        label: 'Movement',
         sequence: 10,
-        accumulation_method: 'sum',
-        compare_method: 'diff',
-        expression_ids: [[0, 0, { name: '5' }]],
-      },
-      context,
-    );
-    const adoptedReport = mis.template('stateman_mis.adopted', {
-      _ref: lookup('mis.report', { id: nativeReport }),
-      name: 'Adopt native MIS',
-      kpis: [
-        mis.kpi('existing', {
-          _ref: lookup('mis.report.kpi', { name: 'existing' }),
-          name: 'existing',
-          label: 'Existing',
-          sequence: 10,
-          expression: mis.expression('value', { _ref: lookup('mis.report.kpi.expression', { subkpi_id: false }), value: '5' }),
-          type: 'num',
-          accumulation: 'sum',
-          compare: 'diff',
-          temporal: 'additive',
-        }),
-      ],
-    });
-    const adoptPlan = await plan([adoptedReport], connection, scope);
-    assert.equal(adoptPlan.operations.filter(o => o.type === 'create').length, 0);
-    assert.equal(adoptPlan.operations.filter(o => o.type === 'adopt').length, 3);
-    assert.equal((await apply(adoptPlan, connection, { journal })).ok, true);
-    assert.equal((await plan([adoptedReport], connection, scope)).operations.length, 0);
-    assert.equal(adoptPlan.bindings['stateman_mis.adopted.kpi.existing'], nativeKpi);
-    for (const change of [{ store: true }, { name: 'x_renamed' }, { ttype: 'text' }]) {
-      await assert.rejects(plan([resource('ir.model.fields', 'stateman_mis.allocation', change)], connection, scope), { code: 'FIELD_TRANSITION_UNSUPPORTED' });
-    }
-    const [baseField] = await client.searchRead(
-      'ir.model.fields',
-      [
-        ['model', '=', 'account.move.line'],
-        ['name', '=', 'debit'],
-      ],
-      { fields: [], context },
-    );
-    await assert.rejects(
-      plan(
-        [resource('ir.model.fields', 'stateman_mis.base', { _ref: lookup('ir.model.fields', { id: baseField.id }), field_description: 'Forbidden' })],
-        connection,
-        scope,
-      ),
-      { code: 'FIELD_BASE_PROTECTED' },
-    );
-    // Separate verification actions: matrix, native drilldown and native exporters.
-    const drill = await client.call(
-      'mis.report.instance',
-      'drilldown',
-      [
-        [ids['stateman_mis.single']],
-        { period_id: ids['stateman_mis.single.period.jan'], expr: mis.aep({ field: 'balance', mode: 'variation', accounts: [['id', 'in', accountIds]] }) },
-      ],
-      { context },
-    );
-    assert.equal(drill.res_model, 'account.move.line');
-    assert.deepEqual(
-      await client.searchRead('ir.model.fields', [['id', '=', unrelated]], { fields: ['name', 'compute', 'depends', 'store', 'readonly'], context }),
-      unrelatedBefore,
-    );
-    // wkhtmltopdf runs inside the owned container, so assets need its internal
-    // endpoint rather than the host's randomly published loopback port.
-    const [reportUrl] = await client.searchRead('ir.config_parameter', [['key', '=', 'report.url']], { fields: [] });
-    if (reportUrl) await client.write('ir.config_parameter', [reportUrl.id], { value: 'http://127.0.0.1:8069' });
-    else await client.create('ir.config_parameter', { key: 'report.url', value: 'http://127.0.0.1:8069' });
-    const auth = await fetch(url + '/web/session/authenticate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: { db: database, login: 'admin', password: 'admin' }, id: 1 }),
-    });
-    assert.ok((await auth.json()).result?.uid);
-    const cookie = auth.headers
-      .getSetCookie()
-      .map(v => v.split(';')[0])
-      .join('; ');
-    assert.ok(cookie);
-    for (const [format, report] of [
-      ['xlsx', 'mis_builder.mis_report_instance_xlsx'],
-      ['pdf', 'mis_builder.report_mis_report_instance'],
-    ]) {
-      const reportContext = encodeURIComponent(JSON.stringify(context));
-      const response = await fetch(`${url}/report/${format}/${report}/${ids['stateman_mis.single']}?context=${reportContext}`, { headers: { Cookie: cookie } });
-      assert.equal(response.status, 200);
-      const bytes = Buffer.from(await response.arrayBuffer());
-      assert.equal(bytes.subarray(0, format === 'pdf' ? 5 : 2).toString(), format === 'pdf' ? '%PDF-' : 'PK');
-      assert.ok(bytes.length > 1000);
-      const file = join(root, 'mis-example.' + format);
-      writeFileSync(file, bytes);
-      const text =
-        format === 'pdf'
-          ? execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' })
-          : execFileSync(
-              'python3',
-              [
-                '-c',
-                'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.read("xl/sharedStrings.xml").decode()); print(z.read("xl/styles.xml").decode())',
-                file,
-              ],
-              { encoding: 'utf8' },
-            );
-      assert.match(text, /Gross updated/);
-      assert.doesNotMatch(text, /Hidden helper/);
-      if (format === 'xlsx') assert.match(text, /<b\/>/);
-      else {
-        const boxes = execFileSync('pdftotext', ['-bbox', file, '-'], { encoding: 'utf8' });
-        const position = label => {
-          const match = boxes.match(new RegExp(`<word xMin="([0-9.]+)" yMin="([0-9.]+)"[^>]*>${label}</word>`));
-          assert.ok(match, label);
-          return match.slice(1).map(Number);
-        };
-        const january = position('January'),
-          february = position('February');
-        assert.ok(february[0] > january[0] + 10 && Math.abs(february[1] - january[1]) < 2, 'PDF period headers must align as columns; report assets must load');
-      }
-    }
-    writeFileSync(join(root, 'mis-matrices.json'), JSON.stringify({ single, group }, null, 2));
-    return {
-      passed: true,
-      version: qualified.installed_version,
-      singleCompanies: [a],
-      groupCompanies: [a, b],
-      checks: [
-        'computed JSON runtime',
-        'source drift/adopt/no-op',
-        'monthly/YTD ratio recomputation',
-        'query posted/company scope',
-        'multi-company totals',
-        'styles hidden row',
-        'stable subset closure/scoped update',
-        'unmanaged preservation',
-        'sub-KPI expressions',
-        'native accounting drilldown',
-        'native XLSX/PDF exports',
-        'explicit MIS template/KPI/expression adoption',
-        'unsafe field transitions/base rejection',
-      ],
-    };
-  } finally {
-    await journal.close();
+        expressions: { debit: '1', credit: '2' },
+        type: 'num',
+        accumulation: 'sum',
+        compare: 'diff',
+        temporal: 'additive',
+      }),
+    ],
+  });
+  assert.equal((await apply(await plan([sub], connection, scope), connection)).ok, true);
+  assert.equal((await plan([sub], connection, scope)).operations.length, 0);
+  const nativeReport = await client.create('mis.report', { name: 'Adopt native MIS' }, context);
+  const nativeKpi = await client.create(
+    'mis.report.kpi',
+    {
+      report_id: nativeReport,
+      name: 'existing',
+      description: 'Existing',
+      multi: false,
+      type: 'num',
+      sequence: 10,
+      accumulation_method: 'sum',
+      compare_method: 'diff',
+      expression_ids: [[0, 0, { name: '5' }]],
+    },
+    context,
+  );
+  const adoptedReport = mis.template('stateman_mis.adopted', {
+    _ref: lookup('mis.report', { id: nativeReport }),
+    name: 'Adopt native MIS',
+    kpis: [
+      mis.kpi('existing', {
+        _ref: lookup('mis.report.kpi', { name: 'existing' }),
+        name: 'existing',
+        label: 'Existing',
+        sequence: 10,
+        expression: mis.expression('value', { _ref: lookup('mis.report.kpi.expression', { subkpi_id: false }), value: '5' }),
+        type: 'num',
+        accumulation: 'sum',
+        compare: 'diff',
+        temporal: 'additive',
+      }),
+    ],
+  });
+  const adoptPlan = await plan([adoptedReport], connection, scope);
+  assert.equal(adoptPlan.operations.filter(o => o.type === 'create').length, 0);
+  assert.equal(adoptPlan.operations.filter(o => o.type === 'adopt').length, 3);
+  assert.equal((await apply(adoptPlan, connection)).ok, true);
+  assert.equal((await plan([adoptedReport], connection, scope)).operations.length, 0);
+  assert.equal(adoptPlan.bindings['stateman_mis.adopted.kpi.existing'], nativeKpi);
+  for (const change of [{ store: true }, { name: 'x_renamed' }, { ttype: 'text' }]) {
+    await assert.rejects(plan([resource('ir.model.fields', 'stateman_mis.allocation', change)], connection, scope), { code: 'FIELD_TRANSITION_UNSUPPORTED' });
   }
+  const [baseField] = await client.searchRead(
+    'ir.model.fields',
+    [
+      ['model', '=', 'account.move.line'],
+      ['name', '=', 'debit'],
+    ],
+    { fields: [], context },
+  );
+  await assert.rejects(
+    plan(
+      [resource('ir.model.fields', 'stateman_mis.base', { _ref: lookup('ir.model.fields', { id: baseField.id }), field_description: 'Forbidden' })],
+      connection,
+      scope,
+    ),
+    { code: 'FIELD_BASE_PROTECTED' },
+  );
+  // Separate verification actions: matrix, native drilldown and native exporters.
+  const drill = await client.call(
+    'mis.report.instance',
+    'drilldown',
+    [
+      [ids['stateman_mis.single']],
+      { period_id: ids['stateman_mis.single.period.jan'], expr: mis.aep({ field: 'balance', mode: 'variation', accounts: [['id', 'in', accountIds]] }) },
+    ],
+    { context },
+  );
+  assert.equal(drill.res_model, 'account.move.line');
+  assert.deepEqual(
+    await client.searchRead('ir.model.fields', [['id', '=', unrelated]], { fields: ['name', 'compute', 'depends', 'store', 'readonly'], context }),
+    unrelatedBefore,
+  );
+  // wkhtmltopdf runs inside the owned container, so assets need its internal
+  // endpoint rather than the host's randomly published loopback port.
+  const [reportUrl] = await client.searchRead('ir.config_parameter', [['key', '=', 'report.url']], { fields: [] });
+  if (reportUrl) await client.write('ir.config_parameter', [reportUrl.id], { value: 'http://127.0.0.1:8069' });
+  else await client.create('ir.config_parameter', { key: 'report.url', value: 'http://127.0.0.1:8069' });
+  const auth = await fetch(url + '/web/session/authenticate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: { db: database, login: 'admin', password: 'admin' }, id: 1 }),
+  });
+  assert.ok((await auth.json()).result?.uid);
+  const cookie = auth.headers
+    .getSetCookie()
+    .map(v => v.split(';')[0])
+    .join('; ');
+  assert.ok(cookie);
+  for (const [format, report] of [
+    ['xlsx', 'mis_builder.mis_report_instance_xlsx'],
+    ['pdf', 'mis_builder.report_mis_report_instance'],
+  ]) {
+    const reportContext = encodeURIComponent(JSON.stringify(context));
+    const response = await fetch(`${url}/report/${format}/${report}/${ids['stateman_mis.single']}?context=${reportContext}`, { headers: { Cookie: cookie } });
+    assert.equal(response.status, 200);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(bytes.subarray(0, format === 'pdf' ? 5 : 2).toString(), format === 'pdf' ? '%PDF-' : 'PK');
+    assert.ok(bytes.length > 1000);
+    const file = join(root, 'mis-example.' + format);
+    writeFileSync(file, bytes);
+    const text =
+      format === 'pdf'
+        ? execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' })
+        : execFileSync(
+            'python3',
+            [
+              '-c',
+              'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.read("xl/sharedStrings.xml").decode()); print(z.read("xl/styles.xml").decode())',
+              file,
+            ],
+            { encoding: 'utf8' },
+          );
+    assert.match(text, /Gross updated/);
+    assert.doesNotMatch(text, /Hidden helper/);
+    if (format === 'xlsx') assert.match(text, /<b\/>/);
+    else {
+      const boxes = execFileSync('pdftotext', ['-bbox', file, '-'], { encoding: 'utf8' });
+      const position = label => {
+        const match = boxes.match(new RegExp(`<word xMin="([0-9.]+)" yMin="([0-9.]+)"[^>]*>${label}</word>`));
+        assert.ok(match, label);
+        return match.slice(1).map(Number);
+      };
+      const january = position('January'),
+        february = position('February');
+      assert.ok(february[0] > january[0] + 10 && Math.abs(february[1] - january[1]) < 2, 'PDF period headers must align as columns; report assets must load');
+    }
+  }
+  writeFileSync(join(root, 'mis-matrices.json'), JSON.stringify({ single, group }, null, 2));
+  return {
+    passed: true,
+    version: qualified.installed_version,
+    singleCompanies: [a],
+    groupCompanies: [a, b],
+    checks: [
+      'computed JSON runtime',
+      'source drift/adopt/no-op',
+      'monthly/YTD ratio recomputation',
+      'query posted/company scope',
+      'multi-company totals',
+      'styles hidden row',
+      'stable subset closure/scoped update',
+      'unmanaged preservation',
+      'sub-KPI expressions',
+      'native accounting drilldown',
+      'native XLSX/PDF exports',
+      'explicit MIS template/KPI/expression adoption',
+      'unsafe field transitions/base rejection',
+    ],
+  };
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { apply, computedField, inspectResources, openRecoveryJournal, plan } from '@godoo-dev/stateman';
+import { apply, computedField, inspectResources, plan } from '@godoo-dev/stateman';
 import * as mis from '@godoo-dev/stateman/mis';
 import { fieldFixture } from './fields-client.js';
 import { join } from 'node:path';
@@ -15,16 +15,11 @@ const field = computedField('x', 'installed.field', {
   compute: readFileSync(new URL('./compute.py', import.meta.url), 'utf8'),
   depends: ['name'],
 });
-const journal = await openRecoveryJournal(join(import.meta.dirname, 'fields-journal.json'));
-try {
-  const first = await plan([field], client.connection(), { recovery: journal.receipts });
-  assert.equal(first.operations[0].values.compute, readFileSync(new URL('./compute.py', import.meta.url), 'utf8'));
-  assert.equal((await apply(first, client.connection(), { journal })).ok, true);
-  assert.equal((await plan([field], client.connection(), { recovery: journal.receipts })).operations.length, 0);
-  assert.equal(client.data['ir.model.fields'].length, 1);
-} finally {
-  await journal.close();
-}
+const first = await plan([field], client.connection());
+assert.equal(first.operations[0].values.compute, readFileSync(new URL('./compute.py', import.meta.url), 'utf8'));
+assert.equal((await apply(first, client.connection())).ok, true);
+assert.equal((await plan([field], client.connection())).operations.length, 0);
+assert.equal(client.data['ir.model.fields'].length, 1);
 const report = mis.template('installed.report', {
   name: 'Report',
   kpis: [

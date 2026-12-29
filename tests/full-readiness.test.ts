@@ -108,7 +108,7 @@ for (const parentExists of [false, true]) {
       }),
       resource('x', 'review.a_dependent', { name: 'After' }, { dependsOn: ['review.b_parent'] }),
     ];
-    const result = await apply(await plan(definitions, client.connection()), client.connection(), { journal: { save: async () => {} } });
+    const result = await apply(await plan(definitions, client.connection()), client.connection());
     expect(result.ok).toBe(true);
     const actualParent = client.data['project.project'][0];
     const actualChild = client.data['project.task'][0];

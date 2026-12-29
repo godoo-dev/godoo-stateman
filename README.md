@@ -1,7 +1,7 @@
 # godoo-stateman
 
 Compose desired Odoo configuration in TypeScript, review a deterministic plan,
-apply it with explicit recovery storage, and check fresh drift. The package
+apply it from any machine with access to the same target, and check fresh drift. The package
 `@godoo-dev/stateman` targets Node 24+ and Odoo 18. The [v0.1.0 release](https://github.com/godoo-dev/godoo-stateman/releases/tag/v0.1.0)
 was published on 25 October 2026; its release record reports verified npm bytes
 and installed API/CLI consumers. This is historical release evidence, not a fresh
@@ -112,45 +112,37 @@ changes safety settings. A connection module owns its own credential/authenticat
 procedure; Stateman does not choose an environment or load credential files.
 
 ```ts
-import {
-  apply, createConnection, drift, openRecoveryJournal, plan,
-} from '@godoo-dev/stateman';
+import { apply, createConnection, drift, plan } from '@godoo-dev/stateman';
 
-// client has already been explicitly selected and authenticated by your application.
+// Your application has already selected and authenticated the client.
 const connection = createConnection(client, { url: selectedUrl });
-const journal = await openRecoveryJournal('/absolute/private/path/recovery.json');
-try {
-  const reviewed = await plan('./resources', connection, { recovery: journal.receipts });
-  // Review or save this concrete plan before requesting writes.
-  const result = await apply(reviewed, connection, { journal });
-  if (!result.ok) throw new Error('Inspect result.results, result.recovery and result.drift');
-  const fresh = await drift('./resources', connection, { recovery: journal.receipts });
-  console.log(fresh.converged);
-} finally {
-  await journal.close();
-}
+const reviewed = await plan('./resources', connection);
+// Review the plan before requesting writes.
+const result = await apply(reviewed, connection);
+if (!result.ok) throw new Error('Inspect result.results and result.drift before retrying');
+const fresh = await drift('./resources', connection);
+console.log(fresh.converged);
 ```
 
-The example assumes an existing private directory and an explicitly selected client;
-it is not a live deployment instruction. See the [API guide](docs/index.md) for
-adoption, prerequisites, ownership and recovery details.
+See the [API guide](docs/index.md) for adoption, prerequisites and ownership.
 
 The CLI consumes the same API. `connection.ts` must export a `StateConnection` as
 `default` or `connection`. Keep it outside a directory being scanned for resources.
 `options.json` contains `PlanOptions`, such as required addons and selected XML IDs.
 
 ```sh
-npx stateman plan resources --connection connection.ts --journal recovery.json --options options.json --out reviewed.json
-npx stateman apply reviewed.json --connection connection.ts --journal recovery.json
-npx stateman drift resources --connection connection.ts --journal recovery.json
+npx stateman plan resources --connection connection.ts --options options.json --out reviewed.json
+npx stateman apply reviewed.json --connection connection.ts
+npx stateman drift resources --connection connection.ts --options options.json
 ```
 
 `plan` exits 0 when it produces a plan. `drift` exits 0 for convergence or 2 for
-changes. Errors and incomplete/failed apply exit 1. Apply reads the saved rendered
-input, not newly evaluated authoring files, and rejects changes to its digest,
-target (URL and database) or observed state before writes. Changed source requires a new plan.
-Journal changes also require re-planning with `--journal`. Initial validation is not
-a transaction or a concurrent-writer lock. Keep an environment under one operator.
+changes. Errors and incomplete/failed apply exit 1. Transfer only the reviewed
+plan to the machine running apply. Supply a trusted connection there. The plan
+contains the rendered input, so protect it like the source and discard it after use.
+Apply verifies its digest and rechecks the target (URL and database) and live state
+before writing. Replan after changing the source or refreshing the database.
+Keep one operator per environment to avoid concurrent writes.
 
 TypeScript apply sends a record and its ready relation edits in one Odoo
 `web_save`. A rejected line rolls back that save. Earlier documents can remain
@@ -163,11 +155,11 @@ also saves each document through `godoo-client==0.6.2`.
 `--policy policy.ts` adds a pre-connection gate to `plan`, `drift` and saved-plan
 `apply`. The module exports a `PolicyFn` as `default` or `policy`; it is loaded and
 trusted exactly like `--connection`. It receives a detached copy of the rendered
-input and options (including `--journal` recovery receipts) and, for `apply`, the
-saved plan after its kind, version, digest and journal receipts are verified. It
-runs before the connection module is loaded. A denial (`POLICY_DENIED`), a decision
-without a boolean `allowed` (`POLICY_INVALID`) or a thrown error stops the command;
-apply releases its journal lock. An allowed apply still revalidates live state.
+input and options. For `apply` it also receives the saved plan after offline
+verification of the kind, version, options and digest. A denial (`POLICY_DENIED`),
+a decision without a boolean `allowed` (`POLICY_INVALID`) or a thrown error stops
+the command before the connection module loads. An allowed apply still revalidates
+live state.
 
 ```sh
 npx stateman lint resources --schema schema.json
@@ -243,25 +235,18 @@ nominates stale XML IDs in your namespaces for reviewed removal. See the
 - Apply returns committed/failed/skipped results and re-reads actual state even after
   partial failure. `ok` requires a fresh empty plan. There is no whole-run rollback.
 
-## Recovery and supported scope
+## Interrupted creates and supported scope
 
-Retain the recovery journal across runs and crashes. Before create, apply saves a
-`pending` receipt; after the returned record ID, it saves `record-created` **before**
-writing the XML ID; after identity registration it saves `complete`. The file helper
-uses an exclusive lock, atomic replacement and filesystem synchronization. A stale
-lock needs investigation. Other stores must make `save` durable before resolving.
-
-Pass retained receipts into the next plan. A known created ID is adopted rather
-than created again. A pending receipt without an ID blocks automatic retry: inspect
-the uncertain RPC outcome, supply the verified ID or deliberately retire the receipt
-only after establishing that no record was created. Losing/omitting the journal
-forfeits this protection. A save failure stops further writes and returns the known
-receipt so it can be retained manually. Whole-run RPC rollback is not available.
+**Check Odoo before retrying an interrupted create.** Saving a record and
+registering its XML ID are separate calls. A crash between them can leave an
+unbound record. Repeating the create can produce a duplicate. Stateman keeps
+no local state to detect that record. Follow the [interrupted create procedure](docs/index.md#interrupted-creates)
+to verify the outcome and adopt an existing record with an explicit lookup.
 
 The selected replacement for legacy snapshot helpers is [bounded rendered offline
 fixtures and explicit seeding](docs/fixtures.md). `createFixture`, `serializeFixture`
 and `parseFixture` preserve symbolic desired state; `seedFixture` uses the same
-plan/apply/recovery engine and returns fresh target bindings. The CLI's `--fixture`
+plan/apply engine and returns fresh target bindings. The CLI's `--fixture`
 flag accepts bounded JSON for load/inspect/plan/drift. Broad live clone/export/import
 is outside this path.
 
@@ -275,7 +260,7 @@ Stateman seeding after the chosen disposable environment is ready.
 
 The DSL, offline loader/content and useful engine ideas derive from Marc Fargas's
 [odoo-state-manager](https://github.com/marcfargas/odoo-toolbox/tree/01512004814df8887a457e5ed9d6c5769fe3b730).
-The resource scheduler, policies and recovery replace unsafe predecessor behavior.
+The resource scheduler, policies and explicit adoption replace unsafe predecessor behavior.
 See [NOTICE.md](NOTICE.md), [LICENSE](LICENSE) and [COPYING](COPYING); corresponding
 TypeScript source ships in the tarball. Python source/tests/packaging are preserved
 as an incomplete prior implementation; see the [Python reference](docs/python-reference.md).

@@ -3,7 +3,7 @@ import { isLookupRef, isResourceRef } from './dsl/types.js';
 import { isCompanyValues, isExact } from './dsl/scoped-values.js';
 import type { CompanyValues } from './dsl/scoped-values.js';
 import { dependencyPaths } from './computed-fields.js';
-import { assertId, equal, fail, sortGraph, walkRefs, xmlid } from './state-utils.js';
+import { assertId, equal, fail, lexical, sortGraph, walkRefs, xmlid } from './state-utils.js';
 import { companyContext, resolveReference } from './plan-context.js';
 import type { PlanContext } from './plan-context.js';
 import { companyScalar, exactKey, fieldEqual, multiple, normalized, sortedIds, translationKey } from './plan-values.js';
@@ -80,7 +80,7 @@ async function diffResource(ctx: PlanContext, state: PlanState, resource: Inspec
   const scalar: Row = {},
     relation: Row = {},
     deferred: Row = {};
-  for (const [name, raw] of Object.entries(state.desired.get(id)!).sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [name, raw] of Object.entries(state.desired.get(id)!).sort(([a], [b]) => lexical(a, b))) {
     const field = ctx.schema[resource.model][name];
     if (isCompanyValues(raw)) await diffCompanyValues(ctx, state, resource, name, raw, field, pending.deferred);
     else await diffField(ctx, state, resource, name, raw, field, { scalar, relation, deferred, unlinks: pending.unlinks });
@@ -229,7 +229,7 @@ function translationOperations(ctx: PlanContext, state: PlanState, resource: Ins
 }
 
 async function explicitUnlinks(ctx: PlanContext, state: PlanState, operations: Mutation[]): Promise<void> {
-  for (const request of [...(ctx.stored.unlink ?? [])].sort((a, b) => `${a.externalId}.${a.field}`.localeCompare(`${b.externalId}.${b.field}`))) {
+  for (const request of [...(ctx.stored.unlink ?? [])].sort((a, b) => lexical(`${a.externalId}.${a.field}`, `${b.externalId}.${b.field}`))) {
     const resource = ctx.all.get(request.externalId);
     if (!resource || !ctx.selected.has(request.externalId) || !ctx.bindings[request.externalId])
       fail('UNLINK_TARGET', `Unlink needs an existing selected resource ${request.externalId}`);
@@ -248,7 +248,7 @@ async function explicitUnlinks(ctx: PlanContext, state: PlanState, operations: M
 
 type Removal = NonNullable<PlanContext['stored']['removals']>[number];
 async function removals(ctx: PlanContext, operations: Mutation[]): Promise<void> {
-  for (const request of [...(ctx.stored.removals ?? [])].sort((a, b) => a.externalId.localeCompare(b.externalId))) {
+  for (const request of [...(ctx.stored.removals ?? [])].sort((a, b) => lexical(a.externalId, b.externalId))) {
     checkRemovalRequest(ctx, request);
     const binding = await ctx.imd(request.externalId);
     if (!binding && !(await ctx.search(request.model, [['id', '=', request.id]], [])).length) continue; // already removed

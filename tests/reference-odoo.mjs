@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apply, drift, openRecoveryJournal, plan, readRecoveryJournal, ref, resource } from '@godoo-dev/stateman';
+import { apply, drift, lookup, plan, ref, resource } from '@godoo-dev/stateman';
 
 /** Synthetic menu/action records in the native caller's owned database only. */
 export async function referenceOdoo({ client, connection, root, versionOptions }) {
@@ -11,13 +11,12 @@ export async function referenceOdoo({ client, connection, root, versionOptions }
   const bin = join(dirname(fileURLToPath(import.meta.resolve('@godoo-dev/stateman'))), '../bin/stateman.js');
   const input = join(root, 'reference-cli.mjs'),
     reviewedPath = join(root, 'reference-cli-plan.json');
-  const journalPath = join(root, 'reference-cli-recovery.json'),
-    optionsPath = join(root, 'reference-cli-options.json');
+  const optionsPath = join(root, 'reference-cli-options.json');
   writeFileSync(
     optionsPath,
     JSON.stringify({ ...versionOptions, select: ['stateman_reference.menu'], context: { lang: false, 'ir.ui.menu.full_list': true } }),
   );
-  const shared = ['--connection', join(root, 'connection.mjs'), '--journal', journalPath, '--options', optionsPath];
+  const shared = ['--connection', join(root, 'connection.mjs'), '--options', optionsPath];
   const run = (...args) => JSON.parse(execFileSync(process.execPath, [bin, ...args], { encoding: 'utf8' }));
   const declare = action =>
     writeFileSync(
@@ -66,11 +65,8 @@ export const dashboard=resource('ir.actions.client','stateman_reference.dashboar
   const created = await independentRead(),
     qualified = `ir.actions.client,${created.action.id}`;
   assert.equal(created.menu.action, qualified);
-  const receipts = await readRecoveryJournal(journalPath);
-  assert.deepEqual(receipts.map(row => [row.externalId, row.model, row.id, row.state]).sort(), [
-    ['stateman_reference.dashboard', 'ir.actions.client', created.action.id, 'complete'],
-    ['stateman_reference.menu', 'ir.ui.menu', created.menu.id, 'complete'],
-  ]);
+  assert.equal(applied.drift.bindings['stateman_reference.dashboard'], created.action.id);
+  assert.equal(applied.drift.bindings['stateman_reference.menu'], created.menu.id);
   for (const [action, expected] of [
     ['false', false],
     ["ref('stateman_reference.dashboard')", qualified],
@@ -89,14 +85,17 @@ export const dashboard=resource('ir.actions.client','stateman_reference.dashboar
   const apiOptions = { ...versionOptions, context };
 
   // Inject only XML-ID registration failure before sending that RPC. Action
-  // creation, durable receipt, retry adoption and menu writes use real Odoo.
-  const recoveryPath = join(root, 'reference-fault-recovery.json');
-  const recoveryDefinitions = [
+  // creation, lookup adoption and menu writes use real Odoo.
+  const referenceDefinitions = id => [
     resource('ir.ui.menu', 'stateman_reference.recovered_menu', {
       name: 'Stateman recovered Reference menu',
       action: ref('stateman_reference.recovered_action'),
     }),
-    resource('ir.actions.client', 'stateman_reference.recovered_action', { name: 'Stateman recovered Reference action', tag: 'stateman_reference.recovered' }),
+    resource('ir.actions.client', 'stateman_reference.recovered_action', {
+      ...(id ? { _ref: lookup('ir.actions.client', { id }) } : {}),
+      name: 'Stateman recovered Reference action',
+      tag: 'stateman_reference.recovered',
+    }),
   ];
   const injected = {
     ...connection,
@@ -113,26 +112,16 @@ export const dashboard=resource('ir.actions.client','stateman_reference.dashboar
       },
     }),
   };
-  const failedJournal = await openRecoveryJournal(recoveryPath);
-  try {
-    const reviewed = await plan(recoveryDefinitions, injected, {
-      ...apiOptions,
-      select: ['stateman_reference.recovered_menu'],
-      recovery: failedJournal.receipts,
-    });
-    const failed = await apply(JSON.parse(JSON.stringify(reviewed)), injected, { journal: failedJournal, stopOnError: false });
-    assert.equal(failed.ok, false);
-    assert.equal(failed.failed, 1);
-    assert.equal(failed.results.find(row => row.operation.externalId === 'stateman_reference.recovered_menu').status, 'skipped');
-  } finally {
-    await failedJournal.close();
-  }
-  const retained = await readRecoveryJournal(recoveryPath);
-  assert.equal(retained.length, 1);
-  assert.equal(retained[0].externalId, 'stateman_reference.recovered_action');
-  assert.equal(retained[0].model, 'ir.actions.client');
-  assert.equal(retained[0].state, 'record-created');
-  const recoveredId = retained[0].id;
+  const options = { ...apiOptions, select: ['stateman_reference.recovered_menu'] };
+  const reviewed = await plan(referenceDefinitions(), injected, options);
+  const failed = await apply(JSON.parse(JSON.stringify(reviewed)), injected, { stopOnError: false });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.failed, 1);
+  assert.equal(failed.results.find(row => row.operation.externalId === 'stateman_reference.recovered_menu').status, 'skipped');
+  const failure = failed.results.find(row => row.operation.externalId === 'stateman_reference.recovered_action');
+  assert.equal(failure.status, 'failed');
+  assert.equal(failure.partial, true);
+  const recoveredId = failure.id;
   assert.ok(recoveredId > 0);
   const actionRows = () => read('ir.actions.client', [['name', '=', 'Stateman recovered Reference action']], ['tag']);
   assert.deepEqual(
@@ -151,47 +140,31 @@ export const dashboard=resource('ir.actions.client','stateman_reference.dashboar
     [],
   );
   assert.deepEqual(await read('ir.ui.menu', [['name', '=', 'Stateman recovered Reference menu']], []), []);
-  // Keep the partial receipt before reopening the same durable store for retry.
-  writeFileSync(join(root, 'reference-fault-partial-receipts.json'), JSON.stringify(retained, null, 2) + '\n');
-  const retryJournal = await openRecoveryJournal(recoveryPath);
-  try {
-    assert.deepEqual(retryJournal.receipts, retained);
-    const options = () => ({ ...apiOptions, select: ['stateman_reference.recovered_menu'], recovery: retryJournal.receipts });
-    const fresh = await plan(recoveryDefinitions, connection, options());
-    assert.ok(fresh.operations.some(op => op.externalId === 'stateman_reference.recovered_action' && op.type === 'adopt'));
-    assert.ok(!fresh.operations.some(op => op.model === 'ir.actions.client' && op.type === 'create'));
-    const retried = await apply(JSON.parse(JSON.stringify(fresh)), connection, { journal: retryJournal, stopOnError: false });
-    assert.equal(retried.ok, true, JSON.stringify(retried));
-    assert.deepEqual(
-      (await actionRows()).map(row => row.id),
-      [recoveredId],
-    );
-    const menuRows = await read('ir.ui.menu', [['name', '=', 'Stateman recovered Reference menu']], ['action']);
-    assert.equal(menuRows.length, 1);
-    assert.equal(menuRows[0].action, `ir.actions.client,${recoveredId}`);
-    assert.equal((await drift(recoveryDefinitions, connection, options())).converged, true);
-    const repeated = await apply(await plan(recoveryDefinitions, connection, options()), connection, { journal: retryJournal });
-    assert.equal(repeated.ok, true);
-    assert.equal(repeated.committed, 0);
-  } finally {
-    await retryJournal.close();
-  }
-  const completedRecovery = await readRecoveryJournal(recoveryPath);
-  assert.deepEqual(completedRecovery.map(row => [row.externalId, row.model, row.state]).sort(), [
-    ['stateman_reference.recovered_action', 'ir.actions.client', 'complete'],
-    ['stateman_reference.recovered_menu', 'ir.ui.menu', 'complete'],
-  ]);
+  const adopted = referenceDefinitions(recoveredId);
+  const fresh = await plan(adopted, connection, options);
+  assert.ok(fresh.operations.some(op => op.externalId === 'stateman_reference.recovered_action' && op.type === 'adopt'));
+  assert.ok(!fresh.operations.some(op => op.model === 'ir.actions.client' && op.type === 'create'));
+  const retried = await apply(JSON.parse(JSON.stringify(fresh)), connection, { stopOnError: false });
+  assert.equal(retried.ok, true, JSON.stringify(retried));
+  assert.deepEqual(
+    (await actionRows()).map(row => row.id),
+    [recoveredId],
+  );
+  const menuRows = await read('ir.ui.menu', [['name', '=', 'Stateman recovered Reference menu']], ['action']);
+  assert.equal(menuRows.length, 1);
+  assert.equal(menuRows[0].action, `ir.actions.client,${recoveredId}`);
+  assert.equal((await drift(adopted, connection, options)).converged, true);
+  const repeated = await apply(await plan(adopted, connection, options), connection);
+  assert.equal(repeated.ok, true);
+  assert.equal(repeated.committed, 0);
   const proof = {
     selectedCliSavedPlan: true,
     independentReads: true,
-    receipts,
     clearedAndReassigned: true,
     existingManagedAssignment: true,
     zeroCommitRepeat: true,
     injectedXmlIdFailure: true,
     dependentSkippedWithStopOnErrorFalse: true,
-    retainedPartialReceipts: retained,
-    completedRecovery,
     recoveredId,
     recoveredWithoutDuplicate: true,
     freshZeroDrift: true,

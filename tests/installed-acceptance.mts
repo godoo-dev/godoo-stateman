@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apply, children, equivalentHtml, plan, drift, resource, ref, openRecoveryJournal, readRecoveryJournal } from '@godoo-dev/stateman';
+import { apply, children, equivalentHtml, plan, drift, resource, ref } from '@godoo-dev/stateman';
 import type { Schema } from '@godoo-dev/stateman';
 import { FakeClient } from './fake-client.js';
 import { scopedAcceptance, standardContextAcceptance } from './scoped-acceptance.js';
@@ -14,7 +14,7 @@ await planningAcceptance();
 await standardContextAcceptance(18);
 await standardContextAcceptance(19);
 console.log(
-  'PASS: installed exact M2M ownership and company-dependent effective values, stale refusal, partial failure/recovery, translations, new targets and zero-write repeat.',
+  'PASS: installed exact M2M ownership and company-dependent effective values, stale refusal, partial failure and retry, translations, new targets and zero-write repeat.',
 );
 
 const root = import.meta.dirname;
@@ -34,19 +34,12 @@ const definitions = [
   resource('ir.ui.menu', 'fixture.menu', { action: ref('fixture.dashboard') }),
   resource('ir.actions.client', 'fixture.dashboard', { name: 'Dashboard', tag: 'fixture.dashboard' }),
 ];
-const path = resolve(root, 'api-recovery.json');
-const journal = await openRecoveryJournal(path);
-try {
-  const result = await apply(await plan(definitions, client.connection()), client.connection(), { journal });
-  assert.equal(result.ok, true);
-  assert.equal(result.failed, 0);
-  assert.equal(result.drift?.operations.length, 0);
-  assert.equal(client.data['ir.ui.menu'][0].action, `ir.actions.client,${result.drift!.bindings['fixture.dashboard']}`);
-  assert.deepEqual(result.drift!.schema['ir.ui.menu'].action.selection, [['ir.actions.client', 'Client action']]);
-} finally {
-  await journal.close();
-}
-assert.equal((await readRecoveryJournal(path)).length, 4);
+const result = await apply(await plan(definitions, client.connection()), client.connection());
+assert.equal(result.ok, true);
+assert.equal(result.failed, 0);
+assert.equal(result.drift?.operations.length, 0);
+assert.equal(client.data['ir.ui.menu'][0].action, `ir.actions.client,${result.drift!.bindings['fixture.dashboard']}`);
+assert.deepEqual(result.drift!.schema['ir.ui.menu'].action.selection, [['ir.actions.client', 'Client action']]);
 assert.equal((await drift(definitions, client.connection())).converged, true);
 const noOp = await apply(await plan(definitions, client.connection()), client.connection());
 assert.equal(noOp.ok, true);
@@ -70,33 +63,40 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.resolve('@godoo-de
 const bin = resolve(packageRoot, 'bin/stateman.js');
 const input = resolve(root, 'resource.ts'),
   connection = resolve(root, 'connection.ts'),
-  recovery = resolve(root, 'cli-recovery.json'),
   reviewedPath = resolve(root, 'plan.json');
 const run = (...args: string[]) => execFileSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
 const declare = (name: string) =>
   writeFileSync(input, `import {resource} from '@godoo-dev/stateman'; export const record=resource('x','fixture.cli',{name:${JSON.stringify(name)}});\n`);
 declare('First');
-const first = JSON.parse(run('plan', input, '--connection', connection, '--journal', recovery, '--out', reviewedPath));
+const first = JSON.parse(run('plan', input, '--connection', connection, '--out', reviewedPath));
 assert.equal(first.operations[0].type, 'create');
-assert.equal(JSON.parse(run('apply', reviewedPath, '--connection', connection, '--journal', recovery)).ok, true);
-assert.equal(JSON.parse(run('drift', input, '--connection', connection, '--journal', recovery)).converged, true);
-const repeated = spawnSync(process.execPath, [bin, 'apply', reviewedPath, '--connection', connection, '--journal', recovery], { encoding: 'utf8' });
+assert.equal(first.version, 3);
+// Only the plan crosses into the apply process. The adapter supplies the fake target.
+const destination = resolve(root, 'apply');
+mkdirSync(destination);
+unlinkSync(input);
+renameSync(reviewedPath, resolve(destination, 'plan.json'));
+const applied = execFileSync(process.execPath, [bin, 'apply', 'plan.json', '--connection', connection], { cwd: destination, encoding: 'utf8' });
+assert.equal(JSON.parse(applied).ok, true);
+declare('First');
+assert.equal(JSON.parse(run('drift', input, '--connection', connection)).converged, true);
+const repeated = spawnSync(process.execPath, [bin, 'apply', resolve(destination, 'plan.json'), '--connection', connection], { encoding: 'utf8' });
 assert.equal(repeated.status, 1);
-assert.match(repeated.stderr, /JOURNAL_CHANGED/);
+assert.match(repeated.stderr, /STALE_PLAN/);
 declare('Second');
-const changed = JSON.parse(run('plan', input, '--connection', connection, '--journal', recovery, '--out', reviewedPath));
+const changed = JSON.parse(run('plan', input, '--connection', connection, '--out', reviewedPath));
 assert.equal(changed.operations[0].type, 'update');
-assert.equal(JSON.parse(run('apply', reviewedPath, '--connection', connection, '--journal', recovery)).ok, true);
-assert.equal(JSON.parse(run('drift', input, '--connection', connection, '--journal', recovery)).converged, true);
+assert.equal(JSON.parse(run('apply', reviewedPath, '--connection', connection)).ok, true);
+assert.equal(JSON.parse(run('drift', input, '--connection', connection)).converged, true);
 declare('Third');
-const dirty = spawnSync(process.execPath, [bin, 'drift', input, '--connection', connection, '--journal', recovery], { encoding: 'utf8' });
+const dirty = spawnSync(process.execPath, [bin, 'drift', input, '--connection', connection], { encoding: 'utf8' });
 assert.equal(dirty.status, 2);
 assert.equal(JSON.parse(dirty.stdout).converged, false);
 const state = JSON.parse(readFileSync(resolve(root, 'db.json'), 'utf8'));
 assert.equal(state.data.x.length, 1);
 assert.equal(state.data.x[0].name, 'Second');
 console.log(
-  'PASS: installed package API and CLI plan/apply/drift, durable journal, create/no-op/update, drift exit 2, stale journal rejection, no duplicate create.',
+  'PASS: installed package API and CLI plan/apply/drift, plan transfer, create/no-op/update, drift exit 2, stale plan rejection, no duplicate create.',
 );
 
 for (const parentChanges of [false, true])

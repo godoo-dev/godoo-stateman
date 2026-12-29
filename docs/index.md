@@ -99,9 +99,8 @@ export const menu = resource('ir.ui.menu', 'example.dashboard_menu', {
 ```
 
 Field-aware resolution writes `ir.actions.client,<id>` using the
-target definition's model and its existing, newly created or recovered ID. Selecting
-the menu includes the action; both use one reviewed plan/apply and the ordinary
-durable recovery journal. Missing definitions and unsupported cycles fail before
+target definition's model and its existing or newly created ID. Selecting
+the menu includes the action in the same reviewed plan. Missing definitions and unsupported cycles fail before
 writes. Many2one and recursive JSON references continue to resolve to numeric IDs.
 External field lookups retain their explicit target model and must find exactly
 one visible record. A canonical `"model,id"` literal must contain a positive safe
@@ -129,22 +128,28 @@ not enable it automatically.
 
 Saved plans retain unresolved managed refs alongside their target resource models
 until creation commits. Apply uses those reviewed models when formatting values
-and retains ordinary dependency and recovery checks. Regenerate plans made by
-earlier planner revisions: fresh schema observations now include `selection`.
+and checks dependencies before each operation.
 
 ## Planning and prerequisites
 
-`Plan` has format `version` 2 and contains `target` (the server `url` and `database`),
+`Plan` has format `version` 3 and contains `target` (the server `url` and `database`),
 complete `input`/`options`, selected `resources`, resource
 `order`, concrete existing `bindings`, fresh `schema`, read `observations`, concrete
 `operations`, diagnostics and a SHA-256 `digest`. Newly created targets remain named
 symbolic references until their earlier create commits. Operations never use an
 unspecified record target or model-wide deletion placeholder.
 
+Transfer only the reviewed plan to the machine running apply. Supply a connection
+to the same URL and database there. Apply uses the rendered input in the plan.
+You can discard the plan afterward. After a database refresh, generate a fresh
+plan to resolve XML IDs against the current records. A reviewed plan whose
+bindings changed fails live validation with `STALE_PLAN`. Apply rejects older
+plan formats offline with `INVALID_PLAN`.
+
 <!-- atlas: base/search-active-domain-override -->
 
 `PlanOptions` supports `select`, `requiredAddons`, `odooMajorVersions`, `context`,
-`recovery`, `owned`, `removals`, `unlink` and content-loading options. Read context
+`owned`, `removals`, `unlink` and content-loading options. Read context
 sets `active_test:false` to include archived records by default. Language and
 company context remain part of the plan.
 `readFile` and `contentRoot` affect initial rendering and are excluded from stored
@@ -322,21 +327,21 @@ for creates, updates and archives. Its many-to-many commands replace the
 entire set of links.
 
 ```ts
-const result = await apply(reviewed, connection, { journal, stopOnError: true });
+const result = await apply(reviewed, connection, { stopOnError: true });
 if (!result.ok) {
-  // Retain result.recovery; inspect original structured result.results[].error.
+  // Inspect each failed operation's error, partial flag and returned ID.
   // Some RPCs may already have committed even when an operation failed.
 }
 ```
 
-Results report `committed`, `failed`, `skipped` counts, per-operation results,
-retained receipts and a fresh `drift` plan or `verificationError`. `ok` requires
+Results report `committed`, `failed`, `skipped` counts, per-operation results
+and a fresh `drift` plan or `verificationError`. `ok` requires
 no failure/skip and an empty fresh plan. Each save must return a single valid
 record ID matching the target on updates. A false delete result is a failure.
 Safety errors remain original structured errors in API results; no guard override
 is requested. `stopOnError:false` allows independent work but skips failed
 execution dependencies and all activation following failures. An operation marked
-`partial` may have committed an earlier RPC. Check recovery and drift before
+`partial` may have committed an earlier RPC. Inspect the target and drift before
 retrying.
 
 Managed crons are initially inactive. Existing running managed crons pause before changes, including when the requested
@@ -344,42 +349,29 @@ final state is disabled. Omitted `active` preserves the observed state on succes
 new crons without it remain inactive. Failures leave paused crons inactive. Activation is final, after mutation success and a fresh plan
 confirms dependency readiness. Server-action code is configuration only.
 
-## Recovery journal
+## Interrupted creates
 
-Creates require `journal.save(RecoveryReceipt)`. The caller must durably persist
-before resolving each save. Receipts are keyed by target (`url` and `database`) and
-XML ID and include model, reviewed create intent digest, state and optional record ID.
+**Do not retry a create blindly.** The document save and XML-ID registration
+are separate calls. A crash or lost response can leave a committed record
+without its XML ID. In that case even the original plan can still pass live
+validation and create a duplicate. Stateman keeps no local record of the attempt.
 
-1. `pending` is saved before the create RPC. A crash, timeout, transport,
-   protocol or other ambiguous error leaves its outcome uncertain; retry blocks
-   until investigated.
-2. `refused` replaces `pending` when Odoo returns a definite application refusal
-   for the create (`OdooValidationError`, `OdooAccessError`, `OdooMissingError`,
-   `OdooAuthError`, or an `OdooRpcError` with code `'200'` (Odoo 18) or `'0'`
-   (Odoo 19) and an allowlisted
-   Odoo/PostgreSQL constraint exception in `data.name`), proving the transaction
-   rolled back. Unclassified or ambiguous RPC errors (such as rate-limit,
-   upstream proxy, `psycopg2.OperationalError`, or generic Python exceptions
-   like `builtins.TypeError`) remain `pending`. A `refused` receipt without an
-   ID does not block subsequent planning or retry.
-3. `record-created` with the returned ID is saved before the XML-ID write or any
-   further mutation. Identity-write failure preserves that ID for adoption.
-4. `complete` follows identity registration. Keep it across failed/finished runs.
-
-Pass all retained receipts as `PlanOptions.recovery` on retry. They are checked
-against target/model/XML ID, and recovered record existence is re-read. A pending
-receipt without an ID never authorizes another create. After investigating an
-uncertain outcome, supply the verified ID or deliberately retire the receipt only
-when no record was created. Losing or omitting receipts forfeits this protection.
-A journal save failure halts progress; return receipts can preserve a known ID
-that was not durably saved.
-
-`openRecoveryJournal(absolutePath)` returns `{receipts,save,close}` using a private
-file, exclusive `.lock`, atomic rename and file/directory fsync. The directory must
-exist. Hold it throughout apply; investigate stale locks rather than expiring them.
-`readRecoveryJournal(path)` reads without writing. CLI apply compares retained
-receipts with the reviewed plan and refuses stale journal replay.
-The lock coordinates only cooperating users of that journal, not the Odoo server.
+1. Inspect the failed operation. A definite Odoo refusal has `partial: false`.
+   Correct the cause and review a fresh plan. An uncertain response has
+   `partial: true` and may have no ID. If registration failed after the save
+   returned, the result includes the created record's `id`.
+2. After an uncertain failure or interruption, inspect Odoo for both the XML ID
+   and the intended record, including archived records. Check any returned ID.
+   If you cannot establish what committed, stop and investigate.
+3. If the record exists without its XML ID, add an explicit, unique `_ref`
+   lookup to the resource. Leave `onMissing` at its default so a missing match
+   fails. Review the new plan for an `adopt` operation on the verified record
+   before applying. Prefer a stable business key. If you use a verified numeric
+   ID, remove that lookup after adoption. A different database or a refresh
+   can assign the same ID to an unrelated record. A bound XML ID still takes
+   precedence.
+4. If registration succeeded, replan normally. Only approve another create
+   after confirming the record is absent. Check fresh drift after applying.
 
 ## Explicit cleanup
 
@@ -420,7 +412,7 @@ separate from source typechecks and fake-CRUD acceptance.
 ## Reusable state and addon stages
 
 See [portable fixtures and seeding](fixtures.md) and [explicit addon stages](modules.md).
-These compose the same planning/recovery engine with explicitly selected targets.
+These compose the same planning and apply engine with explicitly selected targets.
 
 ## Exact relation sets and company-dependent values
 
@@ -570,8 +562,8 @@ explicit override removal operation are unsupported. Omitted companies keep thei
 effective values. Contextual writes are deferred until resource identity and referenced
 resources are ready. Every operation shows `companyId`, record/XML ID, field, effective
 `before` value, desired `values` and full context; fresh company reads participate in
-stale checks. Partial failure uses the same retained create receipts and ordinary
-re-plan/review/retry path.
+stale checks. After partial failure, check for [interrupted creates](#interrupted-creates)
+before reviewing a fresh plan.
 
 ## Computed fields and MIS Builder
 
@@ -663,10 +655,13 @@ loadPolicy(path): Promise<PolicyFn>
 `evaluatePolicy` passes a detached copy and throws `POLICY_DENIED` or
 `POLICY_INVALID`; errors thrown by the policy propagate. `loadPolicy` imports a
 trusted module (export `default` or `policy`) with ordinary Node privileges, like a
-connection module. The CLI's `--policy` order is: load input, merge `--journal`
-recovery, consult the policy, then load the connection. For `apply` it parses the
-saved plan, verifies kind, version and digest, opens the journal and checks its
-receipts before the policy; live revalidation still follows an allowed decision.
+connection module. For `plan` and `drift`, the CLI loads the input and checks
+options before loading the policy. For `apply`, it verifies the saved plan's
+kind, version, options and digest offline. Legacy `recovery` and `journal` keys
+in plan options fail before policy evaluation (`INVALID_OPTIONS` for direct
+options, `INVALID_PLAN` for saved plans). If you specify `--policy`, the policy
+must allow the command before the CLI loads the connection. With or without
+a policy, apply revalidates live state before writing.
 A policy decides on the supplied evidence only. It is not a sandbox.
 
 ### Lint (`@godoo-dev/stateman/lint`)

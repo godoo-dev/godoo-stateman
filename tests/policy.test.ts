@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { digest } from '../src/state-utils.js';
 import { main } from '../src/cli.js';
 import { evaluatePolicy } from '../src/index.js';
 import type { PolicyInput } from '../src/index.js';
@@ -25,12 +26,6 @@ async function run(args: string[]): Promise<{ code: number; err: string }> {
     error.mockRestore();
   }
 }
-const exists = (path: string) =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
-
 beforeAll(async () => {
   area = await mkdtemp(join(tmpdir(), 'stateman-policy-'));
   await writeFile(
@@ -83,26 +78,21 @@ describe('--policy on plan and drift', () => {
     },
   );
 
-  it('passes journal recovery to the policy and proceeds when allowed', async () => {
-    const receipts = [
-      { version: 1, target: { url: 'http://fake.test', database: 'fixture', uid: 7 }, externalId: 'pol.root', model: 'x', intent: 'i', state: 'pending' },
-    ];
-    await writeFile(join(area, 'journal.json'), JSON.stringify(receipts));
+  it.each(['plan', 'drift'])('%s rejects legacy options before policy and connection', async command => {
+    await writeFile(join(area, 'options.json'), JSON.stringify({ recovery: [] }));
     const result = await run([
-      'plan',
+      command,
       '<area>/resources.mts',
       '--connection',
       '<area>/connection.mts',
       '--policy',
       '<area>/allow.mts',
-      '--journal',
-      '<area>/journal.json',
+      '--options',
+      '<area>/options.json',
     ]);
-    // The pending receipt itself stops planning, after the policy and connection.
-    expect(JSON.parse(result.err).code).toBe('RECOVERY_REQUIRED');
-    expect(shared.statemanConnectionLoads).toBe(1);
-    expect(shared.statemanPolicyInputs![0]).toMatchObject({ command: 'plan', options: { recovery: receipts }, input: { kind: 'offline-inspection' } });
-    await rm(join(area, 'journal.json'));
+    expect(JSON.parse(result.err).code).toBe('INVALID_OPTIONS');
+    expect(shared.statemanPolicyInputs).toEqual([]);
+    expect(shared.statemanConnectionLoads).toBe(0);
   });
 
   it('gives the policy a detached copy', async () => {
@@ -117,8 +107,6 @@ describe('--policy on plan and drift', () => {
         command === 'apply' ? '<area>/plan.json' : '<area>/resources.mts',
         '--connection',
         '<area>/connection.mts',
-        '--journal',
-        '<area>/empty-policy-journal.json',
         '--policy',
         empty,
       ]);
@@ -141,16 +129,26 @@ describe('--policy on saved-plan apply', () => {
     return join(area, 'plan.json');
   }
 
-  it.each(failures)('%s policy stops before connection and releases the journal lock', async (policy, code) => {
+  it.each(failures)('%s policy stops before connection', async (policy, code) => {
     await savedPlan();
-    const journal = join(area, `apply-${policy}.json`);
-    const result = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--journal', journal, '--policy', `<area>/${policy}.mts`]);
+    const result = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--policy', `<area>/${policy}.mts`]);
     expect(result.code).toBe(1);
     expect(JSON.parse(result.err).code).toBe(code);
     expect(shared.statemanConnectionLoads).toBe(0);
-    expect(await exists(`${journal}.lock`)).toBe(false);
     expect(shared.statemanPolicyInputs![0]).toMatchObject({ command: 'apply', plan: { kind: 'stateman-plan' } });
     expect(shared.statemanCliClient!.mutations).toEqual([]);
+  });
+
+  it.each([{ version: 2 }, { options: { recovery: [] } }, { options: { journal: null } }])('rejects legacy plans %j offline', async change => {
+    const path = await savedPlan();
+    const saved = JSON.parse(await readFile(path, 'utf8'));
+    delete saved.digest;
+    Object.assign(saved, change);
+    await writeFile(path, JSON.stringify({ ...saved, digest: digest(saved) }));
+    const result = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--policy', '<area>/allow.mts']);
+    expect(JSON.parse(result.err).code).toBe('INVALID_PLAN');
+    expect(shared.statemanPolicyInputs).toEqual([]);
+    expect(shared.statemanConnectionLoads).toBe(0);
   });
 
   it('verifies the saved plan digest before consulting the policy', async () => {
@@ -158,20 +156,16 @@ describe('--policy on saved-plan apply', () => {
     const saved = JSON.parse(await readFile(path, 'utf8'));
     saved.operations[0].values.name = 'Tampered';
     await writeFile(path, JSON.stringify(saved));
-    const journal = join(area, 'apply-tampered.json');
-    const result = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--journal', journal, '--policy', '<area>/allow.mts']);
+    const result = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--policy', '<area>/allow.mts']);
     expect(JSON.parse(result.err).code).toBe('PLAN_MODIFIED');
     expect(shared.statemanPolicyInputs).toEqual([]);
-    expect(await exists(`${journal}.lock`)).toBe(false);
   });
 
   it('applies with live revalidation once the policy allows', async () => {
     await savedPlan();
-    const journal = join(area, 'apply-ok.json');
-    const result = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--journal', journal, '--policy', '<area>/allow.mts']);
+    const result = await run(['apply', '<area>/plan.json', '--connection', '<area>/connection.mts', '--policy', '<area>/allow.mts']);
     expect(result.code).toBe(0);
     expect(shared.statemanConnectionLoads).toBe(1);
-    expect(await exists(`${journal}.lock`)).toBe(false);
   });
 });
 
@@ -181,6 +175,15 @@ describe('evaluatePolicy', () => {
     input: { kind: 'offline-inspection', resources: [], policies: [], files: [], diagnostics: [] },
     options: { select: ['a.b'] },
   };
+
+  it('rejects legacy options from untyped callers before passing a copy to the policy', async () => {
+    const policy = vi.fn(() => ({ allowed: true }));
+    const options = JSON.parse('{"recovery":[]}');
+    await expect(evaluatePolicy(policy, { ...input, options })).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    const plan = JSON.parse('{"options":{"recovery":[]}}');
+    await expect(evaluatePolicy(policy, { ...input, command: 'apply', plan })).rejects.toMatchObject({ code: 'INVALID_PLAN' });
+    expect(policy).not.toHaveBeenCalled();
+  });
 
   it('passes a detached clone', async () => {
     await evaluatePolicy(received => {

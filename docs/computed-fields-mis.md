@@ -1,7 +1,7 @@
 # Computed fields and MIS Builder
 
 The local TypeScript API provides these helpers through the existing
-resource graph, plan/apply/drift and durable recovery journal.
+resource graph and plan/apply/drift workflow.
 
 ```ts
 import { computedField, lookup, plan, apply } from '@godoo-dev/stateman';
@@ -41,7 +41,7 @@ const instance = mis.instance('example.group', {
 Load the complete graph and review an ordinary plan. A MIS query's field record
 reference can follow creation in the same apply. If planning a consumer requires
 new target-model metadata, `FIELD_PENDING` asks for a selected field plan first;
-apply it with the same journal, then make a fresh consumer plan. Selection expands
+apply it, then make a fresh consumer plan. Selection expands
 dependencies; do not include unrelated explicit removals in a selected stage.
 
 The supported field contract covers manual `x_` JSON fields with nonempty compute,

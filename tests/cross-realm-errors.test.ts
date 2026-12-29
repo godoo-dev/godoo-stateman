@@ -15,7 +15,6 @@ import {
 } from '@godoo-dev/client';
 import { main } from '../src/cli.js';
 import { classifyOdooRpcError } from '../src/client-errors.js';
-import { readRecoveryJournal } from '../src/journal.js';
 import { FakeClient } from './fake-client.js';
 
 type FaultSpec =
@@ -137,10 +136,9 @@ describe('cross-realm @godoo-dev/client errors through CLI tsx namespace', () =>
     ['OdooAuthError', { kind: 'auth' }, OdooAuthError],
     ['OdooRpcError (200 UniqueViolation)', { kind: 'rpc', code: '200', data: { name: 'psycopg2.errors.UniqueViolation' } }, OdooRpcError],
     ['OdooRpcError (0 UniqueViolation)', { kind: 'rpc', code: '0', data: { name: 'psycopg2.errors.UniqueViolation' } }, OdooRpcError],
-  ])('CLI apply marks cross-namespace %s create refusal as refused', async (label, fault, LocalCtor) => {
+  ])('CLI apply marks cross-namespace %s create refusal as definite', async (label, fault, LocalCtor) => {
     const slug = label.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
     const planPath = join(area, `plan-${slug}.json`);
-    const journalPath = join(area, `journal-${slug}.json`);
     const resultPath = join(area, `result-${slug}.json`);
 
     shared.__statemanCrossRealmTest = { client: new FakeClient() };
@@ -148,7 +146,7 @@ describe('cross-realm @godoo-dev/client errors through CLI tsx namespace', () =>
     expect(planned.code).toBe(0);
 
     shared.__statemanCrossRealmTest.createFault = fault;
-    const applied = await runCli(['apply', planPath, '--connection', join(area, 'connection.mts'), '--journal', journalPath, '--out', resultPath]);
+    const applied = await runCli(['apply', planPath, '--connection', join(area, 'connection.mts'), '--out', resultPath]);
     expect(applied.code).toBe(1);
     // Prove the error genuinely crossed tsx's isolated namespace boundary.
     expect(shared.__statemanCrossRealmTest.lastError).toBeInstanceOf(Error);
@@ -157,12 +155,8 @@ describe('cross-realm @godoo-dev/client errors through CLI tsx namespace', () =>
     const result = JSON.parse(await readFile(resultPath, 'utf8'));
     expect(result.ok).toBe(false);
     expect(result.results[0]).toMatchObject({ status: 'failed', partial: false });
-    expect(result.recovery).toEqual([expect.objectContaining({ externalId: 'cli.item', state: 'refused' })]);
-    expect(await readRecoveryJournal(journalPath)).toEqual([expect.objectContaining({ externalId: 'cli.item', state: 'refused' })]);
-
-    // Subsequent plan with the journal is not blocked by RECOVERY_REQUIRED.
     shared.__statemanCrossRealmTest.createFault = undefined;
-    const replan = await runCli(['plan', join(area, 'resources.mts'), '--connection', join(area, 'connection.mts'), '--journal', journalPath]);
+    const replan = await runCli(['plan', join(area, 'resources.mts'), '--connection', join(area, 'connection.mts')]);
     expect(replan.code).toBe(0);
   });
 
@@ -174,28 +168,22 @@ describe('cross-realm @godoo-dev/client errors through CLI tsx namespace', () =>
     ['OdooRpcError (proxy -32000)', { kind: 'rpc', code: '-32000', data: { name: 'psycopg2.errors.UniqueViolation' } }, OdooRpcError],
     ['OdooRpcError (psycopg2.OperationalError)', { kind: 'rpc', code: '200', data: { name: 'psycopg2.OperationalError' } }, OdooRpcError],
     ['generic Error', { kind: 'generic' }, OdooRpcError],
-  ])('CLI apply keeps cross-namespace %s create failure pending and fail-closed', async (label, fault, LocalCtor) => {
+  ])('CLI apply reports cross-namespace %s create failure as uncertain', async (label, fault, LocalCtor) => {
     const slug = label.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-    const planPath = join(area, `pending-plan-${slug}.json`);
-    const journalPath = join(area, `pending-journal-${slug}.json`);
-    const resultPath = join(area, `pending-result-${slug}.json`);
+    const planPath = join(area, `uncertain-plan-${slug}.json`);
+    const resultPath = join(area, `uncertain-result-${slug}.json`);
 
     shared.__statemanCrossRealmTest = { client: new FakeClient() };
     expect((await runCli(['plan', join(area, 'resources.mts'), '--connection', join(area, 'connection.mts'), '--out', planPath])).code).toBe(0);
 
     shared.__statemanCrossRealmTest.createFault = fault;
-    const applied = await runCli(['apply', planPath, '--connection', join(area, 'connection.mts'), '--journal', journalPath, '--out', resultPath]);
+    const applied = await runCli(['apply', planPath, '--connection', join(area, 'connection.mts'), '--out', resultPath]);
     expect(applied.code).toBe(1);
     expect(shared.__statemanCrossRealmTest.lastError instanceof LocalCtor).toBe(false);
 
     const result = JSON.parse(await readFile(resultPath, 'utf8'));
     expect(result.results[0]).toMatchObject({ status: 'failed', partial: true });
-    expect(result.recovery).toEqual([expect.objectContaining({ externalId: 'cli.item', state: 'pending' })]);
-
-    shared.__statemanCrossRealmTest.createFault = undefined;
-    const blocked = await runCli(['plan', join(area, 'resources.mts'), '--connection', join(area, 'connection.mts'), '--journal', journalPath]);
-    expect(blocked.code).toBe(1);
-    expect(JSON.parse(blocked.err)).toMatchObject({ code: 'RECOVERY_REQUIRED' });
+    expect(result.results[0].id).toBeUndefined();
   });
 
   it('CLI plan translates cross-namespace OdooAccessError and OdooRpcError KeyError but leaves network errors raw', async () => {

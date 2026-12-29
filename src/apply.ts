@@ -2,9 +2,8 @@ import { documentSave } from '@godoo-dev/client';
 import { classifyOdooRpcError } from './client-errors.js';
 import { plan } from './plan.js';
 import { isResourceRef } from './dsl/types.js';
-import { assertId, copy, digest, equal, fail, planTarget, resolveRefs, xmlid } from './state-utils.js';
-import { StateError } from './state-types.js';
-import type { ApplyOptions, ApplyResult, Mutation, OperationResult, Plan, RecoveryReceipt, Row, StateConnection } from './state-types.js';
+import { assertId, checkPlanOptions, copy, digest, equal, fail, planTarget, resolveRefs, xmlid } from './state-utils.js';
+import type { ApplyOptions, ApplyResult, Mutation, OperationResult, Plan, Row, StateConnection } from './state-types.js';
 
 /** Apply only the reviewed plan after fresh read-only validation. Each document save commits independently. */
 export async function apply(reviewed: Plan, connection: StateConnection, options: ApplyOptions = {}): Promise<ApplyResult> {
@@ -13,8 +12,6 @@ export async function apply(reviewed: Plan, connection: StateConnection, options
   const fresh = await plan(original.input, connection, original.options);
   if (!equal(original.target, fresh.target) || fresh.digest !== original.digest)
     fail('STALE_PLAN', 'Target or observed state changed; produce and review a fresh plan before applying');
-  if (original.operations.some(op => op.type === 'create') && !options.journal)
-    fail('RECOVERY_JOURNAL_REQUIRED', 'Creates require a durable RecoveryJournal.save callback before any writes');
   const run = new ApplyRun(original, connection, options);
   for (const operation of original.operations) await run.step(operation);
   return run.finish();
@@ -23,7 +20,8 @@ export async function apply(reviewed: Plan, connection: StateConnection, options
 /** Offline integrity check of a saved plan: kind, version and digest. Not a freshness check. */
 export function verifyReviewedPlan(reviewed: unknown): asserts reviewed is Plan {
   const candidate = reviewed as Plan | undefined;
-  if (candidate?.kind !== 'stateman-plan' || candidate.version !== 2) fail('INVALID_PLAN', 'Apply requires a reviewed version-2 Stateman plan');
+  if (candidate?.kind !== 'stateman-plan' || candidate.version !== 3) fail('INVALID_PLAN', 'Apply requires a reviewed version-3 Stateman plan');
+  checkPlanOptions(candidate.options, 'INVALID_PLAN');
   const { digest: checksum, ...body } = candidate;
   if (digest(body) !== checksum) fail('PLAN_MODIFIED', 'Plan contents do not match the reviewed digest');
 }
@@ -60,7 +58,6 @@ function isDefiniteCreateRefusal(error: unknown): boolean {
 class ApplyRun {
   private readonly bindings: Record<string, number>;
   private readonly models: Map<string, string>;
-  private readonly recovery: Map<string, RecoveryReceipt>;
   private readonly results: OperationResult[] = [];
   private readonly statuses = new Map<string, OperationResult['status']>();
   private halted = false;
@@ -72,7 +69,6 @@ class ApplyRun {
   ) {
     this.bindings = { ...original.bindings };
     this.models = new Map(original.resources.map(resource => [resource.externalId, resource.model]));
-    this.recovery = new Map((original.options.recovery ?? []).map(receipt => [receipt.externalId, copy(receipt)]));
   }
 
   async step(operation: Mutation): Promise<void> {
@@ -105,10 +101,9 @@ class ApplyRun {
       failed: results.filter(r => r.status === 'failed').length,
       skipped: results.filter(r => r.status === 'skipped').length,
       results,
-      recovery: [...this.recovery.values()],
     };
     try {
-      result.drift = await this.replan(result.recovery);
+      result.drift = await this.replan();
     } catch (error) {
       result.verificationError = error;
     }
@@ -152,34 +147,18 @@ class ApplyRun {
   }
 
   private async create(operation: Mutation, values: Row, attempt: { id: number | undefined; partial: boolean }): Promise<void> {
-    const target = this.original.target;
-    const receipt: RecoveryReceipt = {
-      version: 1,
-      target,
-      externalId: operation.externalId,
-      model: operation.model,
-      intent: digest({ model: operation.model, values, target }),
-      state: 'pending',
-    };
-    // A crash between RPC commit and returned ID leaves an explicit uncertain
-    // receipt instead of silently allowing a duplicate on the next run.
-    await this.save(receipt);
+    // Creation and XML-ID registration commit separately. Preserve any returned ID on failure.
     attempt.partial = true;
     let id: number;
     try {
       id = await this.saveDocument(operation, values);
     } catch (error) {
-      if (isDefiniteCreateRefusal(error)) {
-        await this.saveRefused({ ...receipt, state: 'refused' }, error);
-        attempt.partial = false;
-      }
+      attempt.partial = !isDefiniteCreateRefusal(error);
       throw error;
     }
     attempt.id = id;
     this.bindings[operation.externalId] = id;
-    await this.save({ ...receipt, state: 'record-created', id });
     await this.register(operation, id);
-    await this.save({ ...receipt, state: 'complete', id });
   }
 
   private async adopt(operation: Mutation, attempt: { id: number | undefined; partial: boolean }): Promise<void> {
@@ -187,8 +166,6 @@ class ApplyRun {
     assertId(id, operation.externalId);
     attempt.partial = true;
     await this.register(operation, id);
-    const receipt = this.recovery.get(operation.externalId);
-    if (receipt) await this.save({ ...receipt, state: 'complete', id });
   }
 
   private async write(operation: Mutation, values: Row, attempt: { id: number | undefined; partial: boolean }): Promise<void> {
@@ -214,14 +191,14 @@ class ApplyRun {
     return saved;
   }
 
-  private async replan(recovery: RecoveryReceipt[]): Promise<Plan> {
-    const fresh = await plan(this.original.input, this.connection, { ...this.original.options, recovery });
+  private async replan(): Promise<Plan> {
+    const fresh = await plan(this.original.input, this.connection, this.original.options);
     if (!equal(fresh.target, this.original.target)) fail('TARGET_CHANGED', 'Authenticated connection identity changed during apply');
     return fresh;
   }
 
   private async checkActivationReady(): Promise<void> {
-    const check = await this.replan([...this.recovery.values()]);
+    const check = await this.replan();
     const remaining = check.operations.filter(op => op.type !== 'activate' && op.type !== 'deactivate');
     if (remaining.length) fail('DEPENDENCIES_NOT_READY', `Refusing cron activation: fresh plan still needs ${remaining.map(op => op.key).join(', ')}`);
   }
@@ -237,33 +214,6 @@ class ApplyRun {
     const field = metadata[String(rows[0].name)];
     if (!field || field.type !== 'json' || field.store !== false || field.readonly !== true)
       fail('FIELD_NOT_READY', `${operation.externalId}: fresh target-model metadata is not ready; dependent operations are blocked`);
-  }
-
-  private async save(receipt: RecoveryReceipt): Promise<void> {
-    this.recovery.set(receipt.externalId, copy(receipt));
-    if (!this.options.journal) return;
-    try {
-      await this.options.journal.save(copy(receipt));
-    } catch (error) {
-      this.halted = true;
-      throw error;
-    }
-  }
-
-  private async saveRefused(receipt: RecoveryReceipt, refusal: unknown): Promise<void> {
-    if (this.options.journal) {
-      try {
-        await this.options.journal.save(copy(receipt));
-      } catch (journalError) {
-        this.halted = true;
-        const refusedMessage = refusal instanceof Error ? refusal.message : String(refusal);
-        const journalMessage = journalError instanceof Error ? journalError.message : String(journalError);
-        throw new StateError('RECOVERY_JOURNAL_FAILED', `Create refused by Odoo (${refusedMessage}), and saving refused receipt failed: ${journalMessage}`, {
-          cause: { refusal, journalError },
-        });
-      }
-    }
-    this.recovery.set(receipt.externalId, copy(receipt));
   }
 
   private async register(operation: Mutation, id: number): Promise<void> {

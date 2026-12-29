@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { register } from 'tsx/esm/api';
 import type { Inspection } from './inspect.js';
 import { StateError } from './state-types.js';
-import { copy } from './state-utils.js';
+import { checkPlanOptions, copy } from './state-utils.js';
 import type { Plan, PlanOptions } from './state-types.js';
 
 /** What a policy sees before any connection module is loaded. Always a detached copy. */
@@ -12,7 +12,7 @@ export interface PolicyInput {
   command: 'plan' | 'drift' | 'apply';
   /** Rendered input: loaded resources for plan/drift, the reviewed plan's input for apply. */
   input: Inspection;
-  /** Planning options, including recovery receipts merged from --journal. */
+  /** Planning options from the command or the reviewed plan. */
   options: PlanOptions;
   /** The verified saved plan, for apply only. */
   plan?: Plan;
@@ -25,6 +25,8 @@ export type PolicyFn = (input: PolicyInput) => PolicyDecision | Promise<PolicyDe
 
 /** Runs a policy on a detached clone. Denials and malformed decisions throw StateError; policy errors propagate. */
 export async function evaluatePolicy(policy: PolicyFn, input: PolicyInput): Promise<PolicyDecision> {
+  checkPlanOptions(input.options);
+  if (input.plan) checkPlanOptions(input.plan.options, 'INVALID_PLAN');
   const decision: unknown = await policy(copy(input));
   if (!decision || typeof decision !== 'object' || typeof (decision as PolicyDecision).allowed !== 'boolean')
     throw new StateError('POLICY_INVALID', 'Policy must return an object with a boolean allowed property');
