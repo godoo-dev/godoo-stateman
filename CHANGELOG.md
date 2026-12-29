@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0
+
 - **Breaking** — Resource planning, apply, drift and fixture seeding are stateless.
   Remove `--journal`, `PlanOptions.recovery`, `ApplyOptions.journal` and
   `SeedOptions.journal`. The package no longer exports `RecoveryReceipt`,
