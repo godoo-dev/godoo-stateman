@@ -5,6 +5,20 @@
   "type": "module",
   "license": "LGPL-3.0-only",
   "author": "Marc Fargas",
+  "keywords": [
+    "odoo",
+    "odoo-18",
+    "odoo-19",
+    "erp",
+    "terraform",
+    "iac",
+    "infrastructure-as-code",
+    "gitops",
+    "declarative",
+    "drift-detection",
+    "configuration-management",
+    "typescript"
+  ],
   "engines": {
     "node": ">=24"
   },
