@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Upgrade `juice` from `^11.1.1` to `^12.4.0`, removing the `cheerio`/`parse5`
+  transitive chain and clearing production dependency advisories in `css-what`
+  (`GHSA-4x64-245j-54h4`), `domutils` (`GHSA-42h4-gpjh-8xhf`) and `parse5`
+  (`GHSA-wp8c-jm64-5g84`). Node 24+ requirements and the public API are
+  unchanged.
+
 ## 0.6.0
 
 - **Breaking** — Resource planning, apply, drift and fixture seeding are stateless.
